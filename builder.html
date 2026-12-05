@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Query Designer · LAray Tech</title>
+<style>
+  :root { --ind:#131547; --ind2:#1d2066; --yel:#F2B705; --lav:#eef0fb; --line:#e5e6f2; --mut:#8a8cb0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--ind); height: 100vh; display: flex; flex-direction: column; }
+  header { background: var(--ind); color: #fff; padding: 8px 12px; display: flex; gap: 8px; align-items: center; }
+  header .brand { font-weight: 800; margin-right: 8px; } header .brand span { color: var(--yel); }
+  header input, header select { padding: 5px 8px; border-radius: 6px; border: 0; font: inherit; }
+  header #tableInput { width: 280px; }
+  header .acct { margin-left: auto; color: #c9ccf2; font-size: 12px; }
+  button { font: inherit; background: var(--ind); color: #fff; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  button.sec { background: var(--lav); color: var(--ind); }
+  button.yel { background: var(--yel); color: var(--ind); font-weight: 700; }
+  #main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #canvasWrap { flex: 1; position: relative; overflow: auto; background:
+      radial-gradient(circle, #d9dbef 1px, transparent 1px) 0 0 / 20px 20px, #fafaff; min-height: 200px; }
+  #canvas { position: relative; width: 3000px; height: 2000px; }
+  svg#edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  svg#edges path { fill: none; stroke: var(--ind); stroke-width: 2; }
+  svg#edges path.tmp { stroke-dasharray: 6 4; stroke: #888; }
+  .edgeLbl { position: absolute; transform: translate(-50%, -50%); background: var(--yel); color: var(--ind); font-size: 10px; font-weight: 700;
+             padding: 1px 6px; border-radius: 8px; cursor: pointer; white-space: nowrap; z-index: 5; user-select: none; }
+  .edgeLbl b { margin-left: 4px; cursor: pointer; }
+  .box { position: absolute; width: 240px; background: #fff; border: 2px solid var(--ind); border-radius: 10px; box-shadow: 0 4px 14px rgba(19,21,71,.12); z-index: 2; }
+  .box .hd { background: var(--ind); color: #fff; padding: 6px 8px; border-radius: 7px 7px 0 0; cursor: move; display: flex; gap: 6px; align-items: center; user-select: none; }
+  .box .hd .t { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .box .hd .a { color: var(--yel); font-size: 11px; }
+  .box .hd button { padding: 0 6px; background: transparent; color: #fff; }
+  .box .fs { width: 100%; border: 0; border-bottom: 1px solid var(--line); padding: 4px 8px; font: inherit; font-size: 12px; }
+  .box .flds { max-height: 220px; overflow: auto; }
+  .fld { display: flex; align-items: center; gap: 6px; padding: 2px 8px; font-size: 12px; position: relative; }
+  .fld:hover { background: var(--lav); }
+  .fld .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fld .ty { font-size: 9px; color: var(--mut); }
+  .fld .h { width: 10px; height: 10px; border-radius: 50%; background: var(--yel); border: 1px solid var(--ind); cursor: crosshair; flex: none; }
+  .fld.drop { background: #fff3c4; }
+  .rel { position: absolute; z-index: 10; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15);
+         max-height: 260px; overflow: auto; width: 260px; }
+  .rel div { padding: 5px 10px; cursor: pointer; font-size: 12px; } .rel div:hover { background: var(--lav); }
+  .rel small { color: var(--mut); }
+  #bottom { height: 42%; display: flex; border-top: 3px solid var(--ind); min-height: 0; }
+  #gridWrap { flex: 1.3; overflow: auto; padding: 8px; }
+  #side { flex: 1; display: flex; flex-direction: column; border-left: 1px solid var(--line); min-width: 0; }
+  table.grid { border-collapse: collapse; font-size: 12px; }
+  table.grid th { text-align: left; background: var(--lav); padding: 4px 8px; white-space: nowrap; position: sticky; left: 0; }
+  table.grid td { border: 1px solid var(--line); padding: 2px 4px; min-width: 130px; }
+  table.grid td input[type=text], table.grid td select { width: 100%; border: 0; font: inherit; font-size: 12px; padding: 2px; }
+  textarea#sql { flex: 0 0 40%; border: 0; border-bottom: 1px solid var(--line); padding: 8px; font: 12px ui-monospace, monospace; resize: none; }
+  #actions { padding: 6px 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  #status { font-size: 12px; color: #4a4c7a; } #status.err { color: #c62828; }
+  #results { flex: 1; overflow: auto; }
+  #results table { border-collapse: collapse; font-size: 12px; }
+  #results th, #results td { border: 1px solid var(--line); padding: 3px 6px; white-space: nowrap; }
+  #results th { background: var(--lav); position: sticky; top: 0; }
+  .empty { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); color: var(--mut); text-align: center; font-size: 15px; pointer-events: none; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">LAray <span>Tech</span> · Query Designer</div>
+    <input id="tableInput" list="tableList" placeholder="Add a table… (type to search)">
+    <datalist id="tableList"></datalist>
+    <button class="yel" id="addBtn">+ Add</button>
+    <button class="sec" id="saveBtn">Save</button>
+    <select id="openSel"><option value="">Open saved…</option></select>
+    <button class="sec" id="clearBtn">Clear</button>
+    <span class="acct" id="acct"></span>
+  </header>
+  <div id="main">
+    <div id="canvasWrap">
+      <div id="canvas"><svg id="edges"></svg></div>
+      <div class="empty" id="empty">Add a table to start.<br><small>Related tables connect automatically. Drag a field's ● onto another table's field to join manually.</small></div>
+    </div>
+    <div id="bottom">
+      <div id="gridWrap"><em style="color:var(--mut)">Tick fields in the tables to add them here.</em></div>
+      <div id="side">
+        <textarea id="sql" spellcheck="false"></textarea>
+        <div id="actions">
+          <button id="runBtn">Run ▶</button>
+          <label>Limit <input type="number" id="limit" value="100" style="width:70px"></label>
+          <button class="sec" id="copySql">Copy SQL</button>
+          <button class="sec" id="copyCsv">Copy CSV</button>
+          <span id="status"></span>
+        </div>
+        <div id="results"></div>
+      </div>
+    </div>
+  </div>
+  <script src="builder.js"></script>
+</body>
+</html>

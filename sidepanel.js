@@ -1,0 +1,264 @@
+// SuiteQL Builder side panel: tables, fields and joins come from NetSuite's Records Catalog.
+const $ = (id) => document.getElementById(id);
+const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
+
+const state = {
+  host: "",
+  tables: [],                 // [{id, label}]
+  base: null,                 // {id, label}
+  sources: [],                // [{alias, table, label, on}] t0 = base, j1.. = joins
+  view: "t0",                 // which source the field list is showing
+  details: {},                // tableId -> {fields, joins}
+  selected: [],               // ["t0.tranid", "j1.companyname", ...]
+  lastRows: [],
+};
+
+// ---------- messaging with the NetSuite tab ----------
+async function nsTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !/netsuite\.com/.test(tab.url || "")) throw new Error("Open a NetSuite tab first.");
+  return tab;
+}
+async function send(msg) {
+  const tab = await nsTab();
+  const res = await chrome.tabs.sendMessage(tab.id, msg);
+  if (!res) throw new Error("No answer from the page. Reload the NetSuite tab.");
+  if (res.error) throw new Error(res.error);
+  return res;
+}
+const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
+const runSql = async (sql) => (await send({ type: "RUN_SQL", sql })).rows;
+
+function status(msg, isErr = false) { $("status").textContent = msg; $("status").className = isErr ? "err" : ""; }
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- cache (per NetSuite account) ----------
+async function cacheGet(key) { const k = `${state.host}:${key}`; return (await chrome.storage.local.get(k))[k]; }
+async function cacheSet(key, val) { await chrome.storage.local.set({ [`${state.host}:${key}`]: val }); }
+
+// ---------- 1. tables ----------
+async function loadTables(force = false) {
+  $("tables").innerHTML = '<em class="muted">Loading tables from the Records Catalog…</em>';
+  try {
+    state.host = (await send({ type: "WHERE_AM_I" })).host;
+    $("acct").textContent = state.host.split(".")[0];
+    let tables = force ? null : await cacheGet("tables");
+    if (!tables) {
+      const data = await catalog("getRecordTypes", { structureType: "FLAT" });
+      const list = Array.isArray(data) ? data : (data.recordTypes || data.items || []);
+      tables = list
+        .map((t) => ({ id: t.id || t.scriptId, label: t.label || t.name || t.id }))
+        .filter((t) => t.id)
+        .sort((a, b) => a.label.localeCompare(b.label));
+      await cacheSet("tables", tables);
+    }
+    state.tables = tables;
+    renderTables();
+    status(`${tables.length} tables available.`);
+  } catch (e) {
+    $("tables").innerHTML = "";
+    status(e.message, true);
+  }
+}
+
+function renderTables() {
+  const q = $("tableSearch").value.toLowerCase();
+  const hits = state.tables.filter((t) => !q || t.id.toLowerCase().includes(q) || t.label.toLowerCase().includes(q)).slice(0, 200);
+  $("tables").innerHTML = hits.length
+    ? hits.map((t) => `<label data-id="${esc(t.id)}" style="cursor:pointer"><span class="lbl">${esc(t.label)}</span><span class="id">${esc(t.id)}</span></label>`).join("")
+    : '<em class="muted">No match.</em>';
+}
+$("tableSearch").addEventListener("input", renderTables);
+$("reload").addEventListener("click", () => { state.details = {}; loadTables(true); });
+$("tables").addEventListener("click", (e) => {
+  const row = e.target.closest("[data-id]");
+  if (!row) return;
+  const t = state.tables.find((x) => x.id === row.dataset.id);
+  pickBase(t);
+});
+
+// ---------- table detail: fields + joins ----------
+async function getDetail(tableId) {
+  if (state.details[tableId]) return state.details[tableId];
+  let d = await cacheGet(`detail:${tableId}`);
+  if (!d) {
+    const data = await catalog("getRecordTypeDetail", { scriptId: tableId, detailType: "SS_ANAL" });
+    const fields = (data.fields || [])
+      .filter((f) => f.isColumn !== false)
+      .map((f) => ({ id: f.id, label: f.label || f.id, type: f.dataType || f.type || "" }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    const joins = (data.joins || []).map((j) => {
+      const target = j.sourceTargetType || {};
+      const pair = (j.joinPairs && j.joinPairs[0] && (j.joinPairs[0].label || j.joinPairs[0].id)) || "";
+      return {
+        label: j.label || target.label || target.id,
+        target: target.id,
+        targetLabel: target.label || target.id,
+        cardinality: j.cardinality || "",
+        pair, // e.g. "transaction.entity = customer.id"
+      };
+    }).filter((j) => j.target);
+    d = { fields, joins };
+    await cacheSet(`detail:${tableId}`, d);
+  }
+  state.details[tableId] = d;
+  return d;
+}
+
+async function pickBase(t) {
+  state.base = t;
+  state.sources = [{ alias: "t0", table: t.id, label: t.label, on: "" }];
+  state.view = "t0";
+  state.selected = [];
+  $("filters").innerHTML = "";
+  $("fields").innerHTML = '<em class="muted">Loading fields…</em>';
+  $("joins").innerHTML = '<em class="muted">Loading joins…</em>';
+  try {
+    await getDetail(t.id);
+    renderFields(); renderJoins(); renderActiveJoins(); buildSql();
+  } catch (e) { status(e.message, true); }
+}
+
+// ---------- 2. fields (for whichever source is being viewed) ----------
+function currentSource() { return state.sources.find((s) => s.alias === state.view); }
+
+function renderFields() {
+  const src = currentSource();
+  if (!src) return;
+  const d = state.details[src.table];
+  $("tableName").textContent = `— ${src.label} (${src.alias})`;
+  const q = $("fieldSearch").value.toLowerCase();
+  const list = d.fields.filter((f) => !q || f.id.toLowerCase().includes(q) || f.label.toLowerCase().includes(q));
+  $("fields").innerHTML = list.length ? list.map((f) => {
+    const key = `${src.alias}.${f.id}`;
+    return `<label><input type="checkbox" value="${esc(key)}" ${state.selected.includes(key) ? "checked" : ""}>` +
+      `<span class="lbl">${esc(f.label)}</span><span class="badge">${esc(f.type)}</span><span class="id">${esc(f.id)}</span></label>`;
+  }).join("") : '<em class="muted">No fields.</em>';
+}
+$("fieldSearch").addEventListener("input", renderFields);
+$("fields").addEventListener("change", (e) => {
+  const v = e.target.value;
+  if (e.target.checked) { if (!state.selected.includes(v)) state.selected.push(v); }
+  else state.selected = state.selected.filter((x) => x !== v);
+  buildSql();
+});
+
+// ---------- 3. joins ----------
+function renderJoins() {
+  const src = currentSource();
+  const d = state.details[src.table];
+  $("joins").innerHTML = d.joins.length ? d.joins.map((j, i) =>
+    `<div class="join"><span>${esc(j.label)} <span class="id">→ ${esc(j.target)}</span> <span class="badge">${esc(j.cardinality)}</span></span>` +
+    `<button class="sec" data-i="${i}">+ join</button></div>`).join("") : '<em class="muted">No joins listed.</em>';
+}
+
+$("joins").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-i]");
+  if (!btn) return;
+  const from = currentSource();
+  const j = state.details[from.table].joins[+btn.dataset.i];
+  const alias = `j${state.sources.length}`;
+  const on = joinCondition(j, from, alias);
+  if (!on) return status(`Couldn't read the join pair for ${j.label}. Edit the SQL by hand.`, true);
+  try {
+    await getDetail(j.target);
+    state.sources.push({ alias, table: j.target, label: j.targetLabel, on });
+    state.view = alias;
+    renderActiveJoins(); renderFields(); renderJoins(); buildSql();
+    status(`Joined ${j.targetLabel} as ${alias}. Its fields are shown above.`);
+  } catch (err) { status(err.message, true); }
+});
+
+// "transaction.entity = customer.id"  ->  "t0.entity = j1.id"
+function joinCondition(j, from, alias) {
+  const m = j.pair.match(/^\s*([\w]+)\.([\w]+)\s*=\s*([\w]+)\.([\w]+)\s*$/);
+  if (!m) return "";
+  const [, ta, fa, tb, fb] = m;
+  const map = (t) => (t.toLowerCase() === from.table.toLowerCase() ? from.alias : t.toLowerCase() === j.target.toLowerCase() ? alias : t);
+  return `${map(ta)}.${fa} = ${map(tb)}.${fb}`;
+}
+
+function renderActiveJoins() {
+  $("activeJoins").innerHTML = state.sources.map((s) =>
+    `<button class="${s.alias === state.view ? "" : "sec"}" data-alias="${s.alias}" style="margin:2px">${esc(s.label)} (${s.alias})</button>`).join("");
+}
+$("activeJoins").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-alias]");
+  if (!b) return;
+  state.view = b.dataset.alias;
+  renderActiveJoins(); renderFields(); renderJoins();
+});
+
+// ---------- 4. filters ----------
+function allFieldKeys() {
+  return state.sources.flatMap((s) => (state.details[s.table]?.fields || []).map((f) => `${s.alias}.${f.id}`));
+}
+$("addFilter").addEventListener("click", () => {
+  if (!state.base) return status("Pick a table first.", true);
+  const row = document.createElement("div");
+  row.className = "filter";
+  row.innerHTML =
+    `<select class="f">${allFieldKeys().map((k) => `<option>${esc(k)}</option>`).join("")}</select>` +
+    `<select class="op">${OPS.map((o) => `<option>${o}</option>`).join("")}</select>` +
+    `<input class="v" placeholder="value"><button class="sec x">✕</button>`;
+  row.querySelector(".x").onclick = () => { row.remove(); buildSql(); };
+  row.addEventListener("input", buildSql);
+  row.addEventListener("change", buildSql);
+  $("filters").appendChild(row);
+  buildSql();
+});
+$("limit").addEventListener("input", buildSql);
+
+// ---------- 5. build SQL ----------
+function sqlValue(v) {
+  if (/^-?\d+(\.\d+)?$/.test(v)) return v;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `TO_DATE('${v}', 'YYYY-MM-DD')`;
+  return `'${v.replace(/'/g, "''")}'`;
+}
+function buildSql() {
+  if (!state.base) return;
+  const cols = state.selected.length ? state.selected : ["t0.*"];
+  const [base, ...joins] = state.sources;
+  const where = [...document.querySelectorAll("#filters .filter")].map((r) => {
+    const f = r.querySelector(".f").value, op = r.querySelector(".op").value, v = r.querySelector(".v").value;
+    return op.startsWith("IS") ? `${f} ${op}` : `${f} ${op} ${sqlValue(v)}`;
+  });
+  const limit = parseInt($("limit").value, 10);
+  if (limit > 0) where.push(`ROWNUM <= ${limit}`);
+  $("sql").value =
+    `SELECT ${cols.join(",\n       ")}\nFROM ${base.table} t0` +
+    joins.map((j) => `\nLEFT JOIN ${j.table} ${j.alias} ON ${j.on}`).join("") +
+    (where.length ? `\nWHERE ${where.join("\n  AND ")}` : "");
+}
+
+// ---------- run + results ----------
+$("run").addEventListener("click", async () => {
+  status("Running…");
+  try {
+    const t0 = performance.now();
+    state.lastRows = await runSql($("sql").value);
+    renderResults(state.lastRows);
+    status(`${state.lastRows.length} rows in ${Math.round(performance.now() - t0)} ms`);
+  } catch (e) { $("results").innerHTML = ""; status(e.message, true); }
+});
+function renderResults(rows) {
+  if (!rows.length) { $("results").innerHTML = "<em>No rows.</em>"; return; }
+  const cols = Object.keys(rows[0]);
+  $("results").innerHTML =
+    `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("") + `</tbody></table>`;
+}
+$("copy").addEventListener("click", () => { navigator.clipboard.writeText($("sql").value); status("SQL copied."); });
+$("csv").addEventListener("click", () => {
+  const rows = state.lastRows;
+  if (!rows.length) return status("Run a query first.", true);
+  const cols = Object.keys(rows[0]);
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  navigator.clipboard.writeText([cols.map(q).join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n"));
+  status(`${rows.length} rows copied as CSV. Paste into Excel.`);
+});
+
+$("designer").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("builder.html") }));
+
+// start
+loadTables();

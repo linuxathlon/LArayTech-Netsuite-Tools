@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SuiteQL Builder</title>
+<style>
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 0; color: #131547; }
+  header { background: #131547; color: #fff; padding: 10px 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  header span { color: #F2B705; }
+  header small { font-weight: 400; color: #c9ccf2; }
+  section { padding: 10px 12px; border-bottom: 1px solid #e5e6f2; }
+  label.h { font-weight: 600; display: block; margin-bottom: 6px; }
+  select, input, button, textarea { font: inherit; }
+  input[type=text], input[type=search] { width: 100%; box-sizing: border-box; padding: 5px; }
+  .list { max-height: 220px; overflow: auto; border: 1px solid #e5e6f2; padding: 4px; margin-top: 6px; }
+  .list label { display: flex; gap: 6px; align-items: center; padding: 1px 0; }
+  .list .lbl { flex: 1; }
+  .list .id { color: #8a8cb0; font-family: ui-monospace, monospace; font-size: 11px; }
+  .badge { font-size: 10px; background: #eef0fb; border-radius: 4px; padding: 0 4px; color: #4a4c7a; }
+  .join { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
+  .join button { padding: 1px 8px; }
+  .filter { display: flex; gap: 4px; margin-bottom: 4px; }
+  .filter select, .filter input { flex: 1; min-width: 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 110px; font-family: ui-monospace, monospace; font-size: 12px; }
+  button { background: #131547; color: #fff; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  button.sec { background: #eef0fb; color: #131547; }
+  #status { margin-top: 6px; color: #4a4c7a; }
+  #status.err { color: #c62828; }
+  table { border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #e5e6f2; padding: 3px 6px; white-space: nowrap; }
+  th { background: #eef0fb; position: sticky; top: 0; }
+  #results { overflow: auto; max-height: 300px; }
+  .muted { color: #8a8cb0; }
+</style>
+</head>
+<body>
+  <header><div>LAray <span>Tech</span> · SuiteQL Builder</div><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
+
+  <section>
+    <label class="h">1. Table <button class="sec" id="reload" style="float:right;padding:2px 8px" title="Reload the table list from NetSuite">↻</button></label>
+    <input type="search" id="tableSearch" placeholder="Search tables… (e.g. invoice, customer, customrecord)">
+    <div class="list" id="tables"><em class="muted">Loading tables from the Records Catalog…</em></div>
+  </section>
+
+  <section>
+    <label class="h">2. Fields <span id="tableName" class="muted"></span></label>
+    <input type="search" id="fieldSearch" placeholder="Search fields…">
+    <div class="list" id="fields"><em class="muted">Pick a table.</em></div>
+  </section>
+
+  <section>
+    <label class="h">3. Joins</label>
+    <div class="list" id="joins"><em class="muted">Pick a table.</em></div>
+    <div id="activeJoins" style="margin-top:6px"></div>
+  </section>
+
+  <section>
+    <label class="h">4. Filters</label>
+    <div id="filters"></div>
+    <button class="sec" id="addFilter">+ filter</button>
+    <label style="margin-left:8px">Limit <input type="number" id="limit" value="100" style="width:70px"></label>
+  </section>
+
+  <section>
+    <label class="h">5. SuiteQL</label>
+    <textarea id="sql" spellcheck="false"></textarea>
+    <button id="run">Run</button> <button class="sec" id="copy">Copy SQL</button> <button class="sec" id="csv">Copy as CSV</button>
+    <div id="status"></div>
+  </section>
+
+  <section><div id="results"></div></section>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
