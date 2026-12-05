@@ -2,12 +2,16 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>SuiteQL Builder</title>
+<title>SuiteQL Builder · LArayTech NetSuite Tools</title>
 <style>
   body { font: 13px/1.4 system-ui, sans-serif; margin: 0; color: #131547; }
   header { background: #131547; color: #fff; padding: 10px 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
   header span { color: #F2B705; }
   header small { font-weight: 400; color: #c9ccf2; }
+  header .brand { display: flex; align-items: center; gap: 8px; line-height: 1.15; }
+  header .brand img { width: 30px; height: 30px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+  header .brand b { font-weight: 900; font-size: 15px; letter-spacing: -.3px; display: block; }
+  header .brand small { display: block; font-size: 11px; }
   section { padding: 10px 12px; border-bottom: 1px solid #e5e6f2; }
   label.h { font-weight: 600; display: block; margin-bottom: 6px; }
   select, input, button, textarea { font: inherit; }
@@ -34,7 +38,7 @@
 </style>
 </head>
 <body>
-  <header><div>LAray <span>Tech</span> · SuiteQL Builder</div><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
+  <header><div class="brand"><img src="icons/logo.svg" alt=""><div><b>LAray<span>Tech</span></b><small>NetSuite Tools · SuiteQL Builder</small></div></div><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
 
   <section>
     <label class="h">1. Table <button class="sec" id="reload" style="float:right;padding:2px 8px" title="Reload the table list from NetSuite">↻</button></label>

@@ -1,45 +1,164 @@
-# LAray Tech SuiteQL Builder (Chrome extension, starter)
+# LArayTech NetSuite Tools
 
-Click a table, tick fields, add filters, and the SuiteQL writes itself. Runs inside
-your logged-in NetSuite session, so no OAuth or integration record is needed.
+A Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
+writing SQL by hand. It uses your logged-in NetSuite session, so there is no OAuth setup,
+no integration record and no tokens to manage.
 
-## Install (developer mode)
-1. Unzip this folder.
-2. Open `chrome://extensions`, turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick this folder.
-4. Open any NetSuite page (e.g. the home dashboard), then click the extension icon.
-   The builder opens in Chrome's side panel.
+It includes two tools:
 
-## How it works
-- `sidepanel.html/js`: the builder UI (tables, fields, filters, live SQL, results).
-- `content.js`: relays messages between the side panel and the NetSuite page.
-- `page.js`: runs in NetSuite's own page and calls `N/query.runSuiteQL` with the
-  user's session and permissions.
-- Tables, fields (with data types) and joins come from NetSuite's **Records Catalog**
-  endpoint (`/app/recordscatalog/rcendpoint.nl`, actions `getRecordTypes` and
-  `getRecordTypeDetail` with `detailType: "SS_ANAL"`), the same API behind
-  Setup > Records Catalog. The role needs the **Records Catalog** permission.
-- This endpoint is undocumented, so NetSuite could change it. Results are cached per
-  account in `chrome.storage.local`; the ↻ button reloads them.
-- Click **+ join** to add a related table; its fields then appear in the field list
-  (switch between tables with the chips under Joins).
+| Tool | Where it opens | Best for |
+|---|---|---|
+| **SuiteQL Builder** | Chrome's side panel, next to NetSuite | Quick queries on one table and a few joins |
+| **Query Designer** | Its own browser tab | Multi-table queries laid out visually, like Microsoft Access |
 
-## Query Designer (Access-style)
-Click **Open Designer** in the side panel to open a full tab:
-- **Add tables** from the search box. Relationships from the Records Catalog are
-  drawn automatically as lines between the matching fields.
-- **＋** on a table lists its related tables; picking one adds it already joined.
-- **Drag a field's ●** onto a field in another table to create a join by hand.
-- **Click a join label** to cycle LEFT → INNER → RIGHT; **×** removes it.
-- **Tick fields** to add them to the design grid (Sort, Show, Criteria such as
-  `> 1000`, `= 'Open'`, `LIKE '%acme%'`, or just a value).
-- **Save / Open** named queries; the current design is restored automatically.
-- NetSuite must be open in another tab (any page); queries run there.
+---
 
-## Next steps
-- Saved queries and templates (AR aging, open POs, RNV).
-- Free vs. premium features, checked against your licensing API.
+## Requirements
 
-## Notes
-- Queries run with the user's NetSuite role, so they can only see what they're allowed to.
-- Results are capped by the Limit box; very large queries can be slow in the browser.
+- Google Chrome (or another Chromium browser that supports side panels, version 114+).
+- A NetSuite account at `*.app.netsuite.com`.
+- A NetSuite role with:
+  - **SuiteAnalytics Workbook** (to run SuiteQL), and
+  - **Records Catalog** (to list tables, fields and relationships).
+
+## Installation
+
+1. Download or unzip this folder to a permanent location (Chrome loads it from there).
+2. Go to `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose this folder.
+4. Optional: pin the extension using the puzzle-piece icon in the toolbar.
+
+**Updating:** replace the files, then click the reload icon on the extension's card in
+`chrome://extensions`, and reload any open NetSuite tabs.
+
+---
+
+## SuiteQL Builder (side panel)
+
+1. Open any NetSuite page (the home dashboard works) and click the extension icon.
+2. **Table:** search for a table (e.g. `transaction`, `customer`, `customrecord_…`) and click it.
+3. **Fields:** tick the fields you want. If none are ticked, all columns are returned.
+4. **Joins:** click **+ join** next to a related table. Its fields replace the list above;
+   use the buttons under *Joins* to switch between tables.
+5. **Filters:** click **+ filter**, choose a field and an operator, and enter a value.
+6. Set the **Limit** (100 rows by default) and click **Run**.
+
+The SQL updates as you click. You can also edit it by hand before running.
+**Copy SQL** copies the query; **Copy as CSV** copies the results, ready to paste into Excel.
+
+> The side panel works with the NetSuite tab that is currently active.
+
+## Query Designer (full tab)
+
+Click **Open Designer ⤢** in the side panel.
+
+| To… | Do this |
+|---|---|
+| Add a table | Type in **Add a table…** and press **Enter** or **+ Add** |
+| Add a related table | Click **＋** on a table and pick one; it is added already joined |
+| Join two tables by hand | Drag a field's **●** onto a field in another table |
+| Change the join type | Click the yellow join label to switch **LEFT → INNER → RIGHT** |
+| Remove a join | Click **×** on the join label |
+| Move a table | Drag its title bar |
+| Resize a table | Drag its bottom-right corner to see more fields at once |
+| Reset a table's size | Double-click its title bar |
+| Find a field | Type in the table's **filter fields…** box |
+| Remove a table | Click **✕** on its title bar |
+
+When you add a table, the Designer looks up its relationships in NetSuite's Records Catalog
+and connects it automatically when it can. If it can't, the status bar says so, and you can
+draw the join yourself.
+
+### The design grid
+
+Ticked fields appear in the grid below the canvas:
+
+- **Sort:** `ASC` or `DESC`.
+- **Show:** untick to filter or sort on a field without returning it.
+- **Criteria:** a condition for that field. Examples:
+
+| You type | SuiteQL produced |
+|---|---|
+| `1000` | `= 1000` |
+| `> 1000` | `> 1000` |
+| `Open` | `= 'Open'` |
+| `2026-01-31` | `= TO_DATE('2026-01-31', 'YYYY-MM-DD')` |
+| `LIKE '%acme%'` | `LIKE '%acme%'` |
+| `IN (1, 2, 3)` | `IN (1, 2, 3)` |
+| `IS NULL` | `IS NULL` |
+
+Criteria on different fields are combined with `AND`.
+
+### Saving
+
+- **Save** stores the current design under a name; **Open saved…** brings it back.
+- The design you are working on is kept automatically and restored next time.
+- **Clear** empties the canvas (saved designs are not affected).
+
+Designs are stored per NetSuite account, so sandbox and production keep separate lists.
+
+> The Designer runs queries in the NetSuite tab you used most recently. If you have more
+> than one account open (for example sandbox and production), check the account name
+> at the top right before running.
+
+---
+
+## Good to know
+
+- **Permissions:** queries run as your NetSuite role. You only see data your role can see.
+- **Row limit:** NetSuite returns at most 5,000 rows per query from the browser. Keep the
+  **Limit** at 5,000 or below; for bigger extracts, use a saved search or a script.
+- **Long queries:** the NetSuite tab may stop responding while a large query runs.
+- **Table list is cached:** tables and fields are cached per account for speed. After
+  adding custom records or fields in NetSuite, click **↻** in the side panel to refresh.
+- **Records Catalog:** table and relationship data come from the endpoint behind
+  *Setup > Records Catalog*. It isn't an official NetSuite API, so a NetSuite release
+  could change it.
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| *Open a NetSuite tab first* / *Open NetSuite in another tab first* | Open any page in NetSuite and try again |
+| *No answer from NetSuite / the page* | Reload the NetSuite tab (needed after installing or updating the extension) |
+| *Records Catalog returned HTTP 403* | Ask your administrator to add the **Records Catalog** permission to your role |
+| *NetSuite's script loader isn't available on this page* | Switch to a standard NetSuite page, such as the home dashboard |
+| A table was added but not joined | Drag a field's **●** onto the matching field in the other table |
+| SQL error when running | Read the error in the status bar; the SQL box can be edited by hand |
+
+---
+
+## For developers
+
+No build step and no dependencies: plain JavaScript, HTML and CSS (Manifest V3).
+
+```
+side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
+                                                            │ window.postMessage
+                                                            ▼
+                                                       page.js  (runs in NetSuite's page)
+                                                       ├─ N/query.runSuiteQL      → result rows
+                                                       └─ Records Catalog endpoint → tables, fields, joins
+```
+
+| File | Purpose |
+|---|---|
+| `manifest.json` | Extension definition, permissions, content scripts, icons |
+| `background.js` | Opens the side panel when the toolbar icon is clicked |
+| `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
+| `builder.html` / `builder.js` | Query Designer |
+| `content.js` | Relays messages between the extension and the NetSuite page |
+| `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
+| `icons/` | `logo.svg` (source) and the PNG icons made from it |
+
+Storage keys in `chrome.storage.local` are prefixed with the NetSuite host, for example
+`1234567.app.netsuite.com:tables`, `…:detail:<table>`, `…:designer:current`, `…:designer:saved`.
+
+**Privacy:** the extension talks only to the NetSuite account you are logged into. It sends
+no data anywhere else.
+
+## Roadmap
+
+- Ready-made templates (AR aging, open purchase orders, received-not-billed).
+- More NetSuite tools under the LArayTech NetSuite Tools name.
+- Free and premium tiers.

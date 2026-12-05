@@ -2,13 +2,16 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Query Designer · LAray Tech</title>
+<title>Query Designer · LArayTech NetSuite Tools</title>
 <style>
   :root { --ind:#131547; --ind2:#1d2066; --yel:#F2B705; --lav:#eef0fb; --line:#e5e6f2; --mut:#8a8cb0; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--ind); height: 100vh; display: flex; flex-direction: column; }
   header { background: var(--ind); color: #fff; padding: 8px 12px; display: flex; gap: 8px; align-items: center; }
-  header .brand { font-weight: 800; margin-right: 8px; } header .brand span { color: var(--yel); }
+  header .brand { display: flex; align-items: center; gap: 8px; margin-right: 8px; white-space: nowrap; }
+  header .brand img { width: 28px; height: 28px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+  header .brand b { font-weight: 900; font-size: 16px; letter-spacing: -.3px; } header .brand span { color: var(--yel); }
+  header .brand small { color: #c9ccf2; font-weight: 400; }
   header input, header select { padding: 5px 8px; border-radius: 6px; border: 0; font: inherit; }
   header #tableInput { width: 280px; }
   header .acct { margin-left: auto; color: #c9ccf2; font-size: 12px; }
@@ -25,7 +28,9 @@
   .edgeLbl { position: absolute; transform: translate(-50%, -50%); background: var(--yel); color: var(--ind); font-size: 10px; font-weight: 700;
              padding: 1px 6px; border-radius: 8px; cursor: pointer; white-space: nowrap; z-index: 5; user-select: none; }
   .edgeLbl b { margin-left: 4px; cursor: pointer; }
-  .box { position: absolute; width: 240px; background: #fff; border: 2px solid var(--ind); border-radius: 10px; box-shadow: 0 4px 14px rgba(19,21,71,.12); z-index: 2; }
+  .box { position: absolute; width: 240px; background: #fff; border: 2px solid var(--ind); border-radius: 10px; box-shadow: 0 4px 14px rgba(19,21,71,.12); z-index: 2;
+         resize: both; overflow: hidden; display: flex; flex-direction: column; min-width: 180px; min-height: 110px; padding-bottom: 8px; }
+  .box.sized .flds { max-height: none; flex: 1; }
   .box .hd { background: var(--ind); color: #fff; padding: 6px 8px; border-radius: 7px 7px 0 0; cursor: move; display: flex; gap: 6px; align-items: center; user-select: none; }
   .box .hd .t { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .box .hd .a { color: var(--yel); font-size: 11px; }
@@ -61,7 +66,7 @@
 </head>
 <body>
   <header>
-    <div class="brand">LAray <span>Tech</span> · Query Designer</div>
+    <div class="brand"><img src="icons/logo.svg" alt=""><b>LAray<span>Tech</span></b> <small>NetSuite Tools · Query Designer</small></div>
     <input id="tableInput" list="tableList" placeholder="Add a table… (type to search)">
     <datalist id="tableList"></datalist>
     <button class="yel" id="addBtn">+ Add</button>

@@ -149,6 +149,8 @@ function boxEl(n) {
   const el = document.createElement("div");
   el.className = "box"; el.dataset.alias = n.alias;
   el.style.left = n.x + "px"; el.style.top = n.y + "px";
+  if (n.w) el.style.width = n.w + "px";
+  if (n.h) { el.style.height = n.h + "px"; el.classList.add("sized"); }
   el.innerHTML =
     `<div class="hd"><span class="t" title="${esc(n.table)}">${esc(n.label)}</span><span class="a">${n.alias}</span>` +
     `<button class="relBtn" title="Add a related table">＋</button><button class="xBtn" title="Remove">✕</button></div>` +
@@ -168,6 +170,20 @@ function boxEl(n) {
     const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); persist(); };
     document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
   });
+  // resize the box (bottom-right corner): the field list grows with it, joins follow
+  new ResizeObserver(() => {
+    if (el.style.height) el.classList.add("sized");
+    if (el.isConnected) drawEdges();
+  }).observe(el);
+  el.addEventListener("mousedown", () => {
+    const w0 = el.offsetWidth, h0 = el.offsetHeight;
+    document.addEventListener("mouseup", () => {
+      if (el.offsetWidth === w0 && el.offsetHeight === h0) return;
+      n.w = el.offsetWidth; n.h = el.offsetHeight;
+      el.classList.add("sized"); persist();
+    }, { once: true });
+  });
+  el.querySelector(".hd").addEventListener("dblclick", () => { delete n.w; delete n.h; renderAll(); });
   el.querySelector(".xBtn").onclick = () => removeNode(n.alias);
   el.querySelector(".relBtn").onclick = (ev) => showRelated(n, ev);
   el.querySelector(".fs").addEventListener("input", (ev) => {
