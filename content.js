@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // Bridge: side panel  <->  this content script  <->  page.js (MAIN world)
 const pending = new Map();
 

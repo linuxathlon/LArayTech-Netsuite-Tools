@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // Runs in NetSuite's own page (MAIN world), so it uses the user's logged-in session.
 //  - LRT_RUN_SQL: runs SuiteQL through N/query
 //  - LRT_CATALOG: calls the Records Catalog endpoint (the API behind Setup > Records Catalog)

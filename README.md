@@ -1,6 +1,6 @@
 # LArayTech NetSuite Tools
 
-A Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
+A free, open-source Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
 writing SQL by hand. It uses your logged-in NetSuite session, so there is no OAuth setup,
 no integration record and no tokens to manage.
 
@@ -161,4 +161,18 @@ no data anywhere else.
 
 - Ready-made templates (AR aging, open purchase orders, received-not-billed).
 - More NetSuite tools under the LArayTech NetSuite Tools name.
-- Free and premium tiers.
+
+Ideas, bug reports and pull requests are welcome.
+
+## License
+
+LArayTech NetSuite Tools is free and open-source software, licensed under the
+**GNU General Public License v3.0 or later** (GPL-3.0-or-later). See [LICENSE](LICENSE).
+
+You may use, study, share and modify it. If you distribute a modified version, it must
+also be released under the GPL with its source code.
+
+Copyright (C) 2026 LArayTech
+
+*NetSuite and SuiteQL are trademarks of Oracle. This project is not affiliated with or
+endorsed by Oracle.*

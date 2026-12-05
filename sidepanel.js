@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // SuiteQL Builder side panel: tables, fields and joins come from NetSuite's Records Catalog.
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
