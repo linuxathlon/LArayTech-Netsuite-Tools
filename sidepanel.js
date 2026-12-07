@@ -18,7 +18,7 @@ const state = {
 // ---------- messaging with the NetSuite tab ----------
 async function nsTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !/netsuite\.com/.test(tab.url || "")) throw new Error("Open a NetSuite tab first.");
+  if (!tab || !/^https:\/\/[^/]+\.app\.netsuite\.com\//.test(tab.url || "")) throw new Error("Open a NetSuite tab first.");
   return tab;
 }
 async function send(msg) {

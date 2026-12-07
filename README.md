@@ -159,6 +159,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
 | `icons/` | `logo.svg` (source) and the PNG icons made from it |
+| `store/` | Chrome Web Store kit: `build-zip.ps1` (builds the upload ZIP), listing texts, privacy policy, promo images |
 
 Storage keys in `chrome.storage.local` are prefixed with the NetSuite host, for example
 `1234567.app.netsuite.com:tables`, `…:detail:<table>`, `…:designer:current`, `…:designer:saved`.

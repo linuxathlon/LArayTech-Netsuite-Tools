@@ -1,16 +1,15 @@
 {
   "manifest_version": 3,
   "name": "LArayTech NetSuite Tools",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "NetSuite tools by LArayTech: click-to-build SuiteQL queries and a visual Query Designer.",
   "homepage_url": "https://laraytech.com/tools/netsuite",
   "permissions": [
     "sidePanel",
-    "tabs",
     "storage"
   ],
   "host_permissions": [
-    "https://*.netsuite.com/*"
+    "https://*.app.netsuite.com/*"
   ],
   "background": {
     "service_worker": "background.js"
