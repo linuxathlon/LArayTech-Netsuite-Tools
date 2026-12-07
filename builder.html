@@ -25,6 +25,9 @@
   svg#edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   svg#edges path { fill: none; stroke: var(--ind); stroke-width: 2; }
   svg#edges path.tmp { stroke-dasharray: 6 4; stroke: #888; }
+  svg#edges path { transition: opacity .25s; }
+  svg#edges path.faint { opacity: .18; stroke-dasharray: 5 4; }
+  .edgeLbl.faint { opacity: .35; } .edgeLbl.faint:hover { opacity: 1; }
   .edgeLbl { position: absolute; transform: translate(-50%, -50%); background: var(--yel); color: var(--ind); font-size: 10px; font-weight: 700;
              padding: 1px 6px; border-radius: 8px; cursor: pointer; white-space: nowrap; z-index: 5; user-select: none; }
   .edgeLbl b { margin-left: 4px; cursor: pointer; }

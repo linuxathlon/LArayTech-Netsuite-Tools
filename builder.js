@@ -55,45 +55,70 @@ async function loadTables() {
 
 async function getDetail(tableId) {
   if (S.details[tableId]) return S.details[tableId];
-  let d = await cacheGet(`detail:${tableId}`);
+  let d = await cacheGet(`detail2:${tableId}`);   // detail2: older caches saved joins without their field pair
   if (!d) {
     const data = await catalog("getRecordTypeDetail", { scriptId: tableId, detailType: "SS_ANAL" });
     const fields = (data.fields || []).filter((f) => f.isColumn !== false)
       .map((f) => ({ id: f.id, label: f.label || f.id, type: f.dataType || f.type || "" }))
       .sort((a, b) => a.label.localeCompare(b.label));
+    let reported = false;
     const joins = (data.joins || []).map((j) => {
       const tg = j.sourceTargetType || {};
-      const p = j.joinPairs && j.joinPairs[0];
+      const pair = findPair(j);
+      if (!pair && !reported) { reported = true; console.debug(`[LArayTech] no field pair found for a ${tableId} join; raw entry:`, j); }
       return { label: j.label || tg.label || tg.id, target: tg.id, targetLabel: tg.label || tg.id,
-               cardinality: j.cardinality || "", pair: (p && (p.label || p.id)) || "" };
+               cardinality: j.cardinality || "", pair };
     }).filter((j) => j.target);
     d = { fields, joins };
-    await cacheSet(`detail:${tableId}`, d);
+    await cacheSet(`detail2:${tableId}`, d);
   }
   S.details[tableId] = d;
   return d;
 }
 
+// The Records Catalog doesn't always put the pair ("transactionLine.transaction = transaction.id")
+// in the same place, so look for it anywhere in the join entry.
+const PAIR_RE = /^\s*(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*$/;
+function findPair(obj, depth = 0) {
+  if (typeof obj === "string") return PAIR_RE.test(obj) ? obj.trim() : "";
+  if (!obj || typeof obj !== "object" || depth > 5) return "";
+  for (const v of Object.values(obj)) { const p = findPair(v, depth + 1); if (p) return p; }
+  return "";
+}
+
 // "transaction.entity = customer.id" -> {ta, fa, tb, fb}
 function parsePair(pair) {
-  const m = (pair || "").match(/^\s*(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*$/);
+  const m = (pair || "").match(PAIR_RE);
   return m ? { ta: m[1].toLowerCase(), fa: m[2], tb: m[3].toLowerCase(), fb: m[4] } : null;
 }
 
-// Find a catalog join between two nodes, as an edge.
+// the field's id as the table spells it (the catalog's pair may differ in case)
+function fieldId(table, name) {
+  const f = (S.details[table]?.fields || []).find((x) => x.id.toLowerCase() === name.toLowerCase());
+  return f ? f.id : name;
+}
+
+// Find a join between two nodes, as an edge: first from the catalog's field pairs,
+// then by naming convention (transactionLine.transaction -> transaction.id).
 function catalogEdge(from, to) {
+  if (from.table.toLowerCase() === to.table.toLowerCase()) return null;
   const tryJoins = (src, dst) => {
     for (const j of S.details[src.table]?.joins || []) {
       if (j.target.toLowerCase() !== dst.table.toLowerCase()) continue;
       const p = parsePair(j.pair);
-      if (!p || src.table.toLowerCase() === dst.table.toLowerCase()) continue;
+      if (!p) continue;
       const side = (t) => (t === src.table.toLowerCase() ? src : t === dst.table.toLowerCase() ? dst : null);
       const A = side(p.ta), B = side(p.tb);
-      if (A && B && A !== B) return { a: { alias: A.alias, field: p.fa }, b: { alias: B.alias, field: p.fb } };
+      if (A && B && A !== B) return { a: { alias: A.alias, field: fieldId(A.table, p.fa) }, b: { alias: B.alias, field: fieldId(B.table, p.fb) } };
     }
     return null;
   };
-  return tryJoins(from, to) || tryJoins(to, from);
+  const byName = (src, dst) => {
+    const fk = (S.details[src.table]?.fields || []).find((f) => f.id.toLowerCase() === dst.table.toLowerCase());
+    const pk = (S.details[dst.table]?.fields || []).find((f) => f.id.toLowerCase() === "id");
+    return fk && pk ? { a: { alias: src.alias, field: fk.id }, b: { alias: dst.alias, field: pk.id } } : null;
+  };
+  return tryJoins(from, to) || tryJoins(to, from) || byName(to, from) || byName(from, to);
 }
 
 // ---------------- nodes ----------------
@@ -120,7 +145,7 @@ async function addNode(tableId, opts = {}) {
   const candidates = opts.near ? [opts.near, ...S.nodes.filter((n) => n !== opts.near && n !== node)] : S.nodes.filter((n) => n !== node);
   for (const other of candidates) {
     const e = catalogEdge(other, node);
-    if (e) { S.edges.push({ id: `e${Date.now()}${Math.random()}`, ...e, type: "LEFT" }); break; }
+    if (e) { S.edges.push({ id: `e${Date.now()}${Math.random()}`, ...e, type: "LEFT", pending: alias }); break; }
   }
   renderAll();
   const joined = S.edges.some((e) => e.a.alias === alias || e.b.alias === alias);
@@ -200,7 +225,7 @@ function boxEl(n) {
     const field = ev.target.closest(".fld").dataset.field;
     if (ev.target.checked) S.cols.push({ alias: n.alias, field, sort: "", show: true, crit: "" });
     else S.cols = S.cols.filter((c) => !(c.alias === n.alias && c.field === field));
-    renderGrid(); buildSql(); persist();
+    renderGrid(); buildSql(); drawEdges(); persist();
   });
 
   // drag a handle to create a join
@@ -242,6 +267,14 @@ function anchor(alias, field, side) {
   return { x: (side === "right" ? br.right : br.left) - cr.left, y: y - cr.top };
 }
 
+// a table is in use if it has ticked fields, or it leads to a table added from it that is in use
+function inUse(alias, seen = new Set()) {
+  if (seen.has(alias)) return false;
+  seen.add(alias);
+  return S.cols.some((c) => c.alias === alias) ||
+    S.edges.some((e) => e.pending && e.pending !== alias && (e.a.alias === alias || e.b.alias === alias) && inUse(e.pending, seen));
+}
+
 function drawEdges(tmp) {
   canvas.querySelectorAll(".edgeLbl").forEach((l) => l.remove());
   let html = "";
@@ -253,11 +286,14 @@ function drawEdges(tmp) {
     const p2 = anchor(e.b.alias, e.b.field, aRight ? "left" : "right");
     if (!p1 || !p2) continue;
     const dx = Math.max(40, Math.abs(p2.x - p1.x) / 2) * (aRight ? 1 : -1);
-    html += `<path d="M${p1.x},${p1.y} C${p1.x + dx},${p1.y} ${p2.x - dx},${p2.y} ${p2.x},${p2.y}"/>`;
+    // a join added automatically stays faint until a field of the new table is ticked
+    const pendingNode = e.pending && !inUse(e.pending) && S.nodes.find((n) => n.alias === e.pending);
+    html += `<path${pendingNode ? ' class="faint"' : ""} d="M${p1.x},${p1.y} C${p1.x + dx},${p1.y} ${p2.x - dx},${p2.y} ${p2.x},${p2.y}"/>`;
     const lbl = document.createElement("div");
-    lbl.className = "edgeLbl";
+    lbl.className = "edgeLbl" + (pendingNode ? " faint" : "");
     lbl.style.left = (p1.x + p2.x) / 2 + "px"; lbl.style.top = (p1.y + p2.y) / 2 + "px";
-    lbl.title = `${e.a.alias}.${e.a.field} = ${e.b.alias}.${e.b.field}\nClick to change the join type`;
+    lbl.title = `${e.a.alias}.${e.a.field} = ${e.b.alias}.${e.b.field}\nClick to change the join type` +
+      (pendingNode ? `\nSuggested join: tick fields in ${pendingNode.label} to confirm it` : "");
     lbl.innerHTML = `${e.type}<b title="Remove join">×</b>`;
     lbl.onclick = (ev) => {
       if (ev.target.tagName === "B") S.edges = S.edges.filter((x) => x !== e);

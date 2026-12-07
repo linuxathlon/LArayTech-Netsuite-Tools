@@ -69,6 +69,9 @@ When you add a table, the Designer looks up its relationships in NetSuite's Reco
 and connects it automatically when it can. If it can't, the status bar says so, and you can
 draw the join yourself.
 
+A join added automatically is shown as a **faint dashed line** until you tick at least one
+field in the new table; then it turns solid. Joins you draw by hand are solid straight away.
+
 ### The design grid
 
 Ticked fields appear in the grid below the canvas:

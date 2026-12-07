@@ -82,7 +82,7 @@ $("tables").addEventListener("click", (e) => {
 // ---------- table detail: fields + joins ----------
 async function getDetail(tableId) {
   if (state.details[tableId]) return state.details[tableId];
-  let d = await cacheGet(`detail:${tableId}`);
+  let d = await cacheGet(`detail2:${tableId}`);   // detail2: older caches saved joins without their field pair
   if (!d) {
     const data = await catalog("getRecordTypeDetail", { scriptId: tableId, detailType: "SS_ANAL" });
     const fields = (data.fields || [])
@@ -91,7 +91,7 @@ async function getDetail(tableId) {
       .sort((a, b) => a.label.localeCompare(b.label));
     const joins = (data.joins || []).map((j) => {
       const target = j.sourceTargetType || {};
-      const pair = (j.joinPairs && j.joinPairs[0] && (j.joinPairs[0].label || j.joinPairs[0].id)) || "";
+      const pair = findPair(j);
       return {
         label: j.label || target.label || target.id,
         target: target.id,
@@ -101,10 +101,20 @@ async function getDetail(tableId) {
       };
     }).filter((j) => j.target);
     d = { fields, joins };
-    await cacheSet(`detail:${tableId}`, d);
+    await cacheSet(`detail2:${tableId}`, d);
   }
   state.details[tableId] = d;
   return d;
+}
+
+// The Records Catalog doesn't always put the pair ("transactionLine.transaction = transaction.id")
+// in the same place, so look for it anywhere in the join entry.
+const PAIR_RE = /^\s*(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*$/;
+function findPair(obj, depth = 0) {
+  if (typeof obj === "string") return PAIR_RE.test(obj) ? obj.trim() : "";
+  if (!obj || typeof obj !== "object" || depth > 5) return "";
+  for (const v of Object.values(obj)) { const p = findPair(v, depth + 1); if (p) return p; }
+  return "";
 }
 
 async function pickBase(t) {
@@ -160,10 +170,10 @@ $("joins").addEventListener("click", async (e) => {
   const from = currentSource();
   const j = state.details[from.table].joins[+btn.dataset.i];
   const alias = `j${state.sources.length}`;
-  const on = joinCondition(j, from, alias);
-  if (!on) return status(`Couldn't read the join pair for ${j.label}. Edit the SQL by hand.`, true);
   try {
     await getDetail(j.target);
+    const on = joinCondition(j, from, alias);
+    if (!on) return status(`Couldn't work out how ${j.label} links to ${from.label}. Use the Designer to join it by hand.`, true);
     state.sources.push({ alias, table: j.target, label: j.targetLabel, on });
     state.view = alias;
     renderActiveJoins(); renderFields(); renderJoins(); buildSql();
@@ -172,12 +182,22 @@ $("joins").addEventListener("click", async (e) => {
 });
 
 // "transaction.entity = customer.id"  ->  "t0.entity = j1.id"
+// Falls back to the naming convention: transactionLine.transaction -> transaction.id
 function joinCondition(j, from, alias) {
-  const m = j.pair.match(/^\s*([\w]+)\.([\w]+)\s*=\s*([\w]+)\.([\w]+)\s*$/);
-  if (!m) return "";
-  const [, ta, fa, tb, fb] = m;
-  const map = (t) => (t.toLowerCase() === from.table.toLowerCase() ? from.alias : t.toLowerCase() === j.target.toLowerCase() ? alias : t);
-  return `${map(ta)}.${fa} = ${map(tb)}.${fb}`;
+  const src = from.table.toLowerCase(), dst = j.target.toLowerCase();
+  if (src === dst) return "";   // a table joined to itself: the pair can't say which side is which
+  const m = (j.pair || "").match(PAIR_RE);
+  if (m) {
+    const [, ta, fa, tb, fb] = m;
+    const map = (t) => (t.toLowerCase() === src ? from.alias : t.toLowerCase() === dst ? alias : null);
+    if (map(ta) && map(tb) && map(ta) !== map(tb)) return `${map(ta)}.${fa} = ${map(tb)}.${fb}`;
+  }
+  const has = (table, f) => (state.details[table]?.fields || []).find((x) => x.id.toLowerCase() === f);
+  const fkFrom = has(from.table, dst), pkTo = has(j.target, "id");
+  if (fkFrom && pkTo) return `${from.alias}.${fkFrom.id} = ${alias}.${pkTo.id}`;
+  const fkTo = has(j.target, src), pkFrom = has(from.table, "id");
+  if (fkTo && pkFrom) return `${alias}.${fkTo.id} = ${from.alias}.${pkFrom.id}`;
+  return "";
 }
 
 function renderActiveJoins() {
