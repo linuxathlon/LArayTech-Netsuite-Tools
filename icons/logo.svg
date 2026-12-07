@@ -1,4 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#131547"/>
-  <text x="64" y="94" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-weight="900" font-size="78" letter-spacing="-6"><tspan fill="#FFFFFF">L</tspan><tspan fill="#F2B705">T</tspan></text>
+<!-- Laray Tech logo: indigo L, amber frame, cobalt-lit M at the center -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1614 1614" role="img" aria-label="Laray Tech">
+  <defs>
+    <radialGradient id="lt-glow" cx="158" cy="150" r="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5577FF" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#5577FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lt-side" x1="0" y1="0" x2="0" y2="316" gradientUnits="userSpaceOnUse">
+      <stop offset=".3" stop-color="#5577FF" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#5577FF" stop-opacity=".1"/>
+    </linearGradient>
+  </defs>
+  <!-- Indigo L -->
+  <path fill="#131547" d="M0 0h317v1296h647v318H0z"/>
+  <!-- Amber frame -->
+  <path fill="#E8890B" d="M483 0h1131v1614h-318V317H483z"/>
+  <!-- Center M -->
+  <g transform="translate(648 648)">
+    <rect width="316" height="316" fill="#131547"/>
+    <path fill="url(#lt-side)" d="M0 0l66 56v260H0zM316 0l-66 56v260h66z"/>
+    <path fill="url(#lt-glow)" d="M66 56l92 77 92-77v114l-92 78-92-78z"/>
+    <path fill="#131547" opacity=".35" d="M0 115l66 56v145H0zM316 115l-66 56v145h66z"/>
+  </g>
 </svg>

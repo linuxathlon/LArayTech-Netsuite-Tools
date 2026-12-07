@@ -8,8 +8,8 @@
   header { background: #131547; color: #fff; padding: 10px 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
   header span { color: #F2B705; }
   header small { font-weight: 400; color: #c9ccf2; }
-  header .brand { display: flex; align-items: center; gap: 8px; line-height: 1.15; }
-  header .brand img { width: 30px; height: 30px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+  header .brand { display: flex; align-items: center; gap: 8px; line-height: 1.15; color: inherit; text-decoration: none; }
+  header .brand img { width: 32px; height: 32px; border-radius: 7px; background: #fff; padding: 4px; box-sizing: border-box; }
   header .brand b { font-weight: 900; font-size: 15px; letter-spacing: -.3px; display: block; }
   header .brand small { display: block; font-size: 11px; }
   section { padding: 10px 12px; border-bottom: 1px solid #e5e6f2; }
@@ -38,7 +38,7 @@
 </style>
 </head>
 <body>
-  <header><div class="brand"><img src="icons/logo.svg" alt=""><div><b>LAray<span>Tech</span></b><small>NetSuite Tools · SuiteQL Builder</small></div></div><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
+  <header><a class="brand" href="https://laraytech.com/tools/netsuite" target="_blank" rel="noopener" title="Visit LArayTech NetSuite Tools"><img src="icons/logo.svg" alt="LArayTech"><div><b>LAray<span>Tech</span></b><small>NetSuite Tools · SuiteQL Builder</small></div></a><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
 
   <section>
     <label class="h">1. Table <button class="sec" id="reload" style="float:right;padding:2px 8px" title="Reload the table list from NetSuite">↻</button></label>

@@ -1,5 +1,7 @@
 # LArayTech NetSuite Tools
 
+**Website:** [laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite)
+
 A free, open-source Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
 writing SQL by hand. It uses your logged-in NetSuite session, so there is no OAuth setup,
 no integration record and no tokens to manage.
@@ -111,7 +113,11 @@ Designs are stored per NetSuite account, so sandbox and production keep separate
 - **Permissions:** queries run as your NetSuite role. You only see data your role can see.
 - **Row limit:** NetSuite returns at most 5,000 rows per query from the browser. Keep the
   **Limit** at 5,000 or below; for bigger extracts, use a saved search or a script.
-- **Long queries:** the NetSuite tab may stop responding while a large query runs.
+- **Works from any NetSuite page:** NetSuite only loads its query engine on record pages.
+  Elsewhere (dashboard, lists, reports) the extension opens a blank new-record form in a
+  hidden frame and runs queries there; the form is never saved. The first query on such a
+  page takes a few extra seconds.
+- **Long queries:** a query that takes more than 3 minutes is stopped with a message.
 - **Table list is cached:** tables and fields are cached per account for speed. After
   adding custom records or fields in NetSuite, click **↻** in the side panel to refresh.
 - **Records Catalog:** table and relationship data come from the endpoint behind
@@ -125,7 +131,7 @@ Designs are stored per NetSuite account, so sandbox and production keep separate
 | *Open a NetSuite tab first* / *Open NetSuite in another tab first* | Open any page in NetSuite and try again |
 | *No answer from NetSuite / the page* | Reload the NetSuite tab (needed after installing or updating the extension) |
 | *Records Catalog returned HTTP 403* | Ask your administrator to add the **Records Catalog** permission to your role |
-| *NetSuite's script loader isn't available on this page* | Switch to a standard NetSuite page, such as the home dashboard |
+| *Couldn't load NetSuite's query module* | Open any record in the NetSuite tab (for example a customer or a sales order), then run the query again |
 | A table was added but not joined | Drag a field's **●** onto the matching field in the other table |
 | SQL error when running | Read the error in the status bar; the SQL box can be edited by hand |
 
@@ -162,10 +168,47 @@ no data anywhere else.
 
 ## Roadmap
 
-- Ready-made templates (AR aging, open purchase orders, received-not-billed).
-- More NetSuite tools under the LArayTech NetSuite Tools name.
+Plans can change; ideas and votes from users help decide what comes first.
 
-Ideas, bug reports and pull requests are welcome.
+### Next version (0.4)
+
+- [ ] **Sandbox / production badge:** a coloured badge showing which NetSuite account
+      you are connected to, so queries never run in the wrong one.
+- [ ] **Show names instead of IDs:** a *Display name* option per field (uses `BUILTIN.DF()`),
+      so results show "Acme Corp" instead of `1234`.
+- [ ] **Export to Excel (.xlsx):** a real Excel file with dates and numbers typed correctly
+      and the header row frozen.
+- [ ] **Ready-made queries with parameters:** AR aging, open purchase orders,
+      received-not-billed, inventory by location, GL detail and more. Each asks for inputs
+      such as a date range or subsidiary before running.
+- [ ] **Clickable IDs:** click a record ID in the results to open that record in NetSuite.
+
+### Later
+
+**Results and export**
+- [ ] Results beyond 5,000 rows, loaded in pages with a progress bar.
+- [ ] Sort and filter the results grid without running the query again.
+- [ ] Download results as CSV or JSON files.
+
+**Building queries**
+- [ ] Totals row: Group by, Sum, Count, Average.
+- [ ] "Or" criteria rows, as in Microsoft Access.
+- [ ] Date shortcuts in Criteria: `this month`, `last 30 days`, `last FY`.
+- [ ] SQL editor with syntax colours, autocomplete and a Format button.
+- [ ] Query history: re-run any of your recent queries.
+
+**Sharing**
+- [ ] Export and import saved queries as files.
+- [ ] Shared query library, updated online without updating the extension.
+- [ ] Generate a ready-to-paste SuiteScript (`N/query`) snippet from a query.
+
+**More NetSuite tools**
+- [ ] Field ID viewer: show each field's internal ID on any record page.
+- [ ] Quick record lookup: open a record by type and ID.
+- [ ] Records Catalog diagram: browse tables and their relationships visually.
+
+Ideas, bug reports and pull requests are welcome. Open an issue on GitHub or visit
+[laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite).
 
 ## License
 
@@ -175,7 +218,7 @@ LArayTech NetSuite Tools is free and open-source software, licensed under the
 You may use, study, share and modify it. If you distribute a modified version, it must
 also be released under the GPL with its source code.
 
-Copyright (C) 2026 LArayTech
+Copyright (C) 2026 [LArayTech](https://laraytech.com/tools/netsuite)
 
 *NetSuite and SuiteQL are trademarks of Oracle. This project is not affiliated with or
 endorsed by Oracle.*

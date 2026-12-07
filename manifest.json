@@ -3,6 +3,7 @@
   "name": "LArayTech NetSuite Tools",
   "version": "0.3.5",
   "description": "NetSuite tools by LArayTech: click-to-build SuiteQL queries and a visual Query Designer.",
+  "homepage_url": "https://laraytech.com/tools/netsuite",
   "permissions": [
     "sidePanel",
     "tabs",
