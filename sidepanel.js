@@ -4,6 +4,7 @@
 import { sqlValue } from "./shared/criteria.js";
 import { generateSql } from "./shared/sql.js";
 import { withRownumLimit } from "./shared/limit.js";
+import { newAlias } from "./shared/alias.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -12,10 +13,10 @@ const state = {
   host: "",
   tables: [],                 // [{id, label}]
   base: null,                 // {id, label}
-  sources: [],                // [{alias, table, label, link}] t0 = base, j1.. = joins; link = {a, b}: the fields it joins on
-  view: "t0",                 // which source the field list is showing
+  sources: [],                // [{alias, table, label, link}] the base first, then joins; link = {a, b}: the fields it joins on
+  view: "",                   // which source the field list is showing
   details: {},                // tableId -> {fields, joins}
-  selected: [],               // ["t0.tranid", "j1.companyname", ...]
+  selected: [],               // ["t.tranid", "c.companyname", ...]
   lastRows: [],
 };
 
@@ -123,8 +124,8 @@ function findPair(obj, depth = 0) {
 
 async function pickBase(t) {
   state.base = t;
-  state.sources = [{ alias: "t0", table: t.id, label: t.label, link: null }];
-  state.view = "t0";
+  state.sources = [{ alias: newAlias(t.id, t.label, []), table: t.id, label: t.label, link: null }];
+  state.view = state.sources[0].alias;
   state.selected = [];
   $("filters").innerHTML = "";
   $("fields").innerHTML = '<em class="muted">Loading fields…</em>';
@@ -173,7 +174,7 @@ $("joins").addEventListener("click", async (e) => {
   if (!btn) return;
   const from = currentSource();
   const j = state.details[from.table].joins[+btn.dataset.i];
-  const alias = `j${state.sources.length}`;
+  const alias = newAlias(j.target, j.targetLabel, state.sources.map((s) => s.alias));
   try {
     await getDetail(j.target);
     const link = joinCondition(j, from, alias);
@@ -185,7 +186,7 @@ $("joins").addEventListener("click", async (e) => {
   } catch (err) { status(err.message, true); }
 });
 
-// "transaction.entity = customer.id"  ->  t0.entity = j1.id, as { a: {alias, field}, b: {alias, field} }
+// "transaction.entity = customer.id"  ->  t.entity = c.id, as { a: {alias, field}, b: {alias, field} }
 // Falls back to the naming convention: transactionLine.transaction -> transaction.id
 // null when the link can't be worked out.
 function joinCondition(j, from, alias) {
@@ -238,7 +239,7 @@ $("addFilter").addEventListener("click", () => {
 $("limit").addEventListener("input", buildSql);
 
 // ---------- 5. build SQL ----------
-// "t0.entity"  ->  { alias: "t0", field: "entity" }
+// "t.entity"  ->  { alias: "t", field: "entity" }
 const fieldOf = (key) => { const [alias, field] = key.split("."); return { alias, field }; };
 function buildSql() {
   if (!state.base) return;

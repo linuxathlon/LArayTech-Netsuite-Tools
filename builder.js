@@ -4,6 +4,7 @@
 // Tables, fields and relationships come from NetSuite's Records Catalog.
 import { generateSql } from "./shared/sql.js";
 import { withRownumLimit } from "./shared/limit.js";
+import { newAlias, renameAlias } from "./shared/alias.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -16,7 +17,6 @@ const S = {
   edges: [],       // [{id, a:{alias,field}, b:{alias,field}, type}]
   cols: [],        // [{alias, field, sort, show, crit}]
   lastRows: [],
-  seq: 0,
 };
 
 // ---------------- NetSuite messaging ----------------
@@ -139,7 +139,7 @@ async function addNode(tableId, opts = {}) {
   const meta = S.tables.find((t) => t.id.toLowerCase() === tableId.toLowerCase()) || { id: tableId, label: tableId };
   status(`Loading ${meta.label}…`);
   try { await getDetail(meta.id); } catch (e) { return status(e.message, true); }
-  const alias = `t${S.seq++}`;
+  const alias = newAlias(meta.id, meta.label, S.nodes.map((n) => n.alias));
   const last = opts.near || S.nodes[S.nodes.length - 1];
   const node = { alias, table: meta.id, label: meta.label, ...freeSpot(last) };
   S.nodes.push(node);
@@ -155,6 +155,17 @@ async function addNode(tableId, opts = {}) {
   status(S.nodes.length > 1 && !joined
     ? `${meta.label} added, but no relationship was found. Drag a field's ● to join it.`
     : `${meta.label} added.`);
+}
+
+// the joins, grid and SQL follow the new Alias; one already in use, or not a valid name, is refused
+function renameNode(n) {
+  const to = (prompt(`New Alias for ${n.label}:`, n.alias) ?? "").trim().toLowerCase();
+  if (!to || to === n.alias) return;
+  const { design, error } = renameAlias({ nodes: S.nodes, edges: S.edges, cols: S.cols }, n.alias, to);
+  if (error) return status(error, true);
+  Object.assign(S, design);
+  renderAll();
+  status(`${n.label} is now ${to}.`);
 }
 
 function removeNode(alias) {
@@ -182,7 +193,7 @@ function boxEl(n) {
   if (n.w) el.style.width = n.w + "px";
   if (n.h) { el.style.height = n.h + "px"; el.classList.add("sized"); }
   el.innerHTML =
-    `<div class="hd"><span class="t" title="${esc(n.table)}">${esc(n.label)}</span><span class="a">${n.alias}</span>` +
+    `<div class="hd"><span class="t" title="${esc(n.table)}">${esc(n.label)}</span><span class="a" title="Click to rename this Alias">${esc(n.alias)}</span>` +
     `<button class="relBtn" title="Add a related table">＋</button><button class="xBtn" title="Remove">✕</button></div>` +
     `<input class="fs" placeholder="filter fields…"><div class="flds">` +
     d.fields.map((f) => {
@@ -215,6 +226,7 @@ function boxEl(n) {
   });
   el.querySelector(".hd").addEventListener("dblclick", () => { delete n.w; delete n.h; renderAll(); });
   el.querySelector(".xBtn").onclick = () => removeNode(n.alias);
+  el.querySelector(".a").onclick = () => renameNode(n);
   el.querySelector(".relBtn").onclick = (ev) => showRelated(n, ev);
   el.querySelector(".fs").addEventListener("input", (ev) => {
     const q = ev.target.value.toLowerCase();
@@ -394,12 +406,12 @@ $("copyCsv").onclick = () => {
 };
 
 // ---------------- save / open / restore ----------------
-const snapshot = () => ({ nodes: S.nodes, edges: S.edges, cols: S.cols, seq: S.seq, limit: $("limit").value });
+const snapshot = () => ({ nodes: S.nodes, edges: S.edges, cols: S.cols, limit: $("limit").value });
 async function persist() { if (S.host) await cacheSet("designer:current", snapshot()); }
 async function restore(snap) {
   if (!snap) return;
   for (const n of snap.nodes) { try { await getDetail(n.table); } catch (_) {} }
-  Object.assign(S, { nodes: snap.nodes, edges: snap.edges, cols: snap.cols, seq: snap.seq });
+  Object.assign(S, { nodes: snap.nodes, edges: snap.edges, cols: snap.cols });   // older Designs keep their t0/t1 Aliases
   if (snap.limit) $("limit").value = snap.limit;
   renderAll();
 }
@@ -422,7 +434,7 @@ $("openSel").onchange = async (e) => {
   if (saved[e.target.value]) await restore(saved[e.target.value]);
   e.target.value = "";
 };
-$("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [], seq: 0 }); $("results").innerHTML = ""; renderAll(); };
+$("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); $("results").innerHTML = ""; renderAll(); };
 
 // ---------------- add table ----------------
 $("addBtn").onclick = () => { addNode($("tableInput").value); $("tableInput").value = ""; };
