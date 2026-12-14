@@ -2,6 +2,9 @@
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // Query Designer: Access-style canvas for SuiteQL.
 // Tables, fields and relationships come from NetSuite's Records Catalog.
+import { generateSql } from "./shared/sql.js";
+import { withRownumLimit } from "./shared/limit.js";
+
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -353,49 +356,15 @@ $("gridWrap").addEventListener("input", (e) => {
 });
 
 // ---------------- SQL ----------------
-function critSql(col, crit) {
-  crit = crit.trim();
-  if (!crit) return "";
-  if (/^(=|!=|<>|<|>|LIKE\b|NOT\b|IN\b|IS\b|BETWEEN\b)/i.test(crit)) return `${col} ${crit}`;
-  if (/^-?\d+(\.\d+)?$/.test(crit)) return `${col} = ${crit}`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(crit)) return `${col} = TO_DATE('${crit}', 'YYYY-MM-DD')`;
-  return `${col} = '${crit.replace(/'/g, "''")}'`;
-}
-
 function buildSql() {
   if (!S.nodes.length) { $("sql").value = ""; return; }
-  // walk the relationships from the first table
-  const order = [S.nodes[0]], done = new Set([S.nodes[0].alias]), joins = [];
-  let progress = true;
-  while (progress) {
-    progress = false;
-    for (const n of S.nodes) {
-      if (done.has(n.alias)) continue;
-      const links = S.edges.filter((e) => (e.a.alias === n.alias && done.has(e.b.alias)) || (e.b.alias === n.alias && done.has(e.a.alias)));
-      if (!links.length) continue;
-      joins.push(`${links[0].type} JOIN ${n.table} ${n.alias} ON ` +
-        links.map((e) => `${e.a.alias}.${e.a.field} = ${e.b.alias}.${e.b.field}`).join(" AND "));
-      done.add(n.alias); order.push(n); progress = true;
-    }
-  }
-  const orphans = S.nodes.filter((n) => !done.has(n.alias));
-  const cols = S.cols.filter((c) => done.has(c.alias));
-  const shown = cols.filter((c) => c.show).map((c) => `${c.alias}.${c.field} AS ${c.alias}_${c.field}`);
-  const where = cols.map((c) => critSql(`${c.alias}.${c.field}`, c.crit)).filter(Boolean);
-  const sort = cols.filter((c) => c.sort).map((c) => `${c.alias}.${c.field} ${c.sort}`);
-  const limit = parseInt($("limit").value, 10);
-
-  let sql = `SELECT ${shown.length ? shown.join(",\n       ") : `${S.nodes[0].alias}.*`}\nFROM ${S.nodes[0].table} ${S.nodes[0].alias}` +
-            joins.map((j) => `\n${j}`).join("");
-  if (sort.length) {
-    sql += (where.length ? `\nWHERE ${where.join("\n  AND ")}` : "") + `\nORDER BY ${sort.join(", ")}`;
-    if (limit > 0) sql = `SELECT * FROM (\n${sql}\n) WHERE ROWNUM <= ${limit}`;   // limit after sorting
-  } else {
-    if (limit > 0) where.push(`ROWNUM <= ${limit}`);
-    sql += where.length ? `\nWHERE ${where.join("\n  AND ")}` : "";
-  }
-  if (orphans.length) sql = `-- Not joined (left out): ${orphans.map((n) => n.label).join(", ")}\n` + sql;
-  $("sql").value = sql;
+  const { sql, notJoined } = generateSql({
+    tables: S.nodes,
+    joins: S.edges,
+    columns: S.cols.map((c) => ({ ...c, criteria: c.crit, as: `${c.alias}_${c.field}` })),
+  });
+  $("sql").value = (notJoined.length ? `-- Not joined (left out): ${notJoined.join(", ")}\n` : "") +
+    withRownumLimit(sql, parseInt($("limit").value, 10));
 }
 $("limit").addEventListener("input", buildSql);
 
