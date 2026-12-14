@@ -5,7 +5,7 @@
 import { generateSql } from "./shared/sql.js";
 import { withRownumLimit } from "./shared/limit.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
-import { accountOf, badgeOf } from "./shared/account.js";
+import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -21,25 +21,27 @@ const S = {
 };
 
 // ---------------- NetSuite messaging ----------------
+// The Designer is locked to the Account of the NetSuite tab it was opened from (?host=, set by the
+// SuiteQL Builder). Requests only ever go to a tab of that Account, whichever tab was used last.
+const LOCKED = accountOf(new URLSearchParams(location.search).get("host") || "");
 async function nsTab() {
+  if (!LOCKED) throw new Error("Open the Query Designer from the SuiteQL Builder.");
   const tabs = await chrome.tabs.query({ url: ["https://*.app.netsuite.com/*"] });
-  if (!tabs.length) throw new Error("Open NetSuite in another tab first (any page, e.g. the home dashboard).");
-  tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-  return tabs[0];
+  const tab = tabOfAccount(tabs, LOCKED.id);
+  if (!tab) throw new Error(`Open ${LOCKED.id} in a tab first.`);
+  return tab;
 }
-// The Environment badge names the Account of the NetSuite tab the Designer last ran in.
-function showAccount(hostname) {
-  const account = accountOf(hostname);
+// The Environment badge names the locked Account.
+function showAccount() {
   const el = $("acct");
-  el.hidden = !account;
-  if (!account) return;
-  const { text, colour } = badgeOf(account);
+  el.hidden = !LOCKED;
+  if (!LOCKED) return;
+  const { text, colour } = badgeOf(LOCKED);
   el.textContent = text;
   el.className = `env ${colour}`;
 }
 async function send(msg) {
   const tab = await nsTab();
-  showAccount(new URL(tab.url).hostname);
   const res = await chrome.tabs.sendMessage(tab.id, msg);
   if (!res) throw new Error("No answer from NetSuite. Reload the NetSuite tab and try again.");
   if (res.error) throw new Error(res.error);
@@ -455,6 +457,7 @@ window.addEventListener("resize", () => drawEdges());
 
 // ---------------- start ----------------
 (async () => {
+  showAccount();
   try {
     status("Loading tables from the Records Catalog…");
     await loadTables();
