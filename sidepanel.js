@@ -5,6 +5,7 @@ import { sqlValue } from "./shared/criteria.js";
 import { generateSql } from "./shared/sql.js";
 import { withRownumLimit } from "./shared/limit.js";
 import { newAlias } from "./shared/alias.js";
+import { accountOf, badgeOf } from "./shared/account.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -36,6 +37,20 @@ async function send(msg) {
 const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
 const runSql = async (sql) => (await send({ type: "RUN_SQL", sql })).rows;
 
+// ---------- Environment badge: the Account of the active tab, where queries run ----------
+async function showAccount() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const account = tab?.url ? accountOf(new URL(tab.url).hostname) : null;
+  const el = $("acct");
+  el.hidden = !account;
+  if (!account) return;
+  const { text, colour } = badgeOf(account);
+  el.textContent = text;
+  el.className = `env ${colour}`;
+}
+chrome.tabs.onActivated.addListener(showAccount);
+chrome.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status) showAccount(); });
+
 function status(msg, isErr = false) { $("status").textContent = msg; $("status").className = isErr ? "err" : ""; }
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -48,7 +63,6 @@ async function loadTables(force = false) {
   $("tables").innerHTML = '<em class="muted">Loading tables from the Records Catalog…</em>';
   try {
     state.host = (await send({ type: "WHERE_AM_I" })).host;
-    $("acct").textContent = state.host.split(".")[0];
     let tables = force ? null : await cacheGet("tables");
     if (!tables) {
       const data = await catalog("getRecordTypes", { structureType: "FLAT" });
@@ -286,4 +300,5 @@ $("csv").addEventListener("click", () => {
 $("designer").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("builder.html") }));
 
 // start
+showAccount();
 loadTables();

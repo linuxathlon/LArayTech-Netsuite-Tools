@@ -12,6 +12,8 @@
   header .brand img { width: 32px; height: 32px; border-radius: 7px; background: #fff; padding: 4px; box-sizing: border-box; }
   header .brand b { font-weight: 900; font-size: 15px; letter-spacing: -.3px; display: block; }
   header .brand small { display: block; font-size: 11px; }
+  .env { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; color: #fff; white-space: nowrap; }
+  .env.red { background: #c62828; } .env.green { background: #2e7d32; } .env.amber { background: #f59e0b; color: #131547; }
   section { padding: 10px 12px; border-bottom: 1px solid #e5e6f2; }
   label.h { font-weight: 600; display: block; margin-bottom: 6px; }
   select, input, button, textarea { font: inherit; }
@@ -38,7 +40,7 @@
 </style>
 </head>
 <body>
-  <header><a class="brand" href="https://laraytech.com/tools/netsuite" target="_blank" rel="noopener" title="Visit LArayTech NetSuite Tools"><img src="icons/logo.svg" alt="LArayTech"><div><b>LAray<span>Tech</span></b><small>NetSuite Tools · SuiteQL Builder</small></div></a><div><small id="acct"></small> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
+  <header><a class="brand" href="https://laraytech.com/tools/netsuite" target="_blank" rel="noopener" title="Visit LArayTech NetSuite Tools"><img src="icons/logo.svg" alt="LArayTech"><div><b>LAray<span>Tech</span></b><small>NetSuite Tools · SuiteQL Builder</small></div></a><div><span id="acct" class="env" hidden></span> <button id="designer" style="background:#F2B705;color:#131547;padding:3px 8px;font-weight:700">Open Designer ⤢</button></div></header>
 
   <section>
     <label class="h">1. Table <button class="sec" id="reload" style="float:right;padding:2px 8px" title="Reload the table list from NetSuite">↻</button></label>
