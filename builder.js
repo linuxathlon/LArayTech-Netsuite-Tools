@@ -5,6 +5,7 @@
 import { generateSql } from "./shared/sql.js";
 import { withRownumLimit } from "./shared/limit.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
+import { accountOf, badgeOf } from "./shared/account.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -26,8 +27,19 @@ async function nsTab() {
   tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
   return tabs[0];
 }
+// The Environment badge names the Account of the NetSuite tab the Designer last ran in.
+function showAccount(hostname) {
+  const account = accountOf(hostname);
+  const el = $("acct");
+  el.hidden = !account;
+  if (!account) return;
+  const { text, colour } = badgeOf(account);
+  el.textContent = text;
+  el.className = `env ${colour}`;
+}
 async function send(msg) {
   const tab = await nsTab();
+  showAccount(new URL(tab.url).hostname);
   const res = await chrome.tabs.sendMessage(tab.id, msg);
   if (!res) throw new Error("No answer from NetSuite. Reload the NetSuite tab and try again.");
   if (res.error) throw new Error(res.error);
@@ -43,7 +55,6 @@ async function cacheSet(k, v) { await chrome.storage.local.set({ [`${S.host}:${k
 // ---------------- metadata ----------------
 async function loadTables() {
   S.host = (await send({ type: "WHERE_AM_I" })).host;
-  $("acct").textContent = S.host.split(".")[0];
   let t = await cacheGet("tables");
   if (!t) {
     const data = await catalog("getRecordTypes", { structureType: "FLAT" });
