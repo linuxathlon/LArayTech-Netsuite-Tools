@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // SuiteQL Builder side panel: tables, fields and joins come from NetSuite's Records Catalog.
+import { sqlValue } from "./shared/criteria.js";
+import { generateSql } from "./shared/sql.js";
+import { withRownumLimit } from "./shared/limit.js";
+
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
 
@@ -8,7 +12,7 @@ const state = {
   host: "",
   tables: [],                 // [{id, label}]
   base: null,                 // {id, label}
-  sources: [],                // [{alias, table, label, on}] t0 = base, j1.. = joins
+  sources: [],                // [{alias, table, label, link}] t0 = base, j1.. = joins; link = {a, b}: the fields it joins on
   view: "t0",                 // which source the field list is showing
   details: {},                // tableId -> {fields, joins}
   selected: [],               // ["t0.tranid", "j1.companyname", ...]
@@ -119,7 +123,7 @@ function findPair(obj, depth = 0) {
 
 async function pickBase(t) {
   state.base = t;
-  state.sources = [{ alias: "t0", table: t.id, label: t.label, on: "" }];
+  state.sources = [{ alias: "t0", table: t.id, label: t.label, link: null }];
   state.view = "t0";
   state.selected = [];
   $("filters").innerHTML = "";
@@ -172,32 +176,34 @@ $("joins").addEventListener("click", async (e) => {
   const alias = `j${state.sources.length}`;
   try {
     await getDetail(j.target);
-    const on = joinCondition(j, from, alias);
-    if (!on) return status(`Couldn't work out how ${j.label} links to ${from.label}. Use the Designer to join it by hand.`, true);
-    state.sources.push({ alias, table: j.target, label: j.targetLabel, on });
+    const link = joinCondition(j, from, alias);
+    if (!link) return status(`Couldn't work out how ${j.label} links to ${from.label}. Use the Designer to join it by hand.`, true);
+    state.sources.push({ alias, table: j.target, label: j.targetLabel, link });
     state.view = alias;
     renderActiveJoins(); renderFields(); renderJoins(); buildSql();
     status(`Joined ${j.targetLabel} as ${alias}. Its fields are shown above.`);
   } catch (err) { status(err.message, true); }
 });
 
-// "transaction.entity = customer.id"  ->  "t0.entity = j1.id"
+// "transaction.entity = customer.id"  ->  t0.entity = j1.id, as { a: {alias, field}, b: {alias, field} }
 // Falls back to the naming convention: transactionLine.transaction -> transaction.id
+// null when the link can't be worked out.
 function joinCondition(j, from, alias) {
   const src = from.table.toLowerCase(), dst = j.target.toLowerCase();
-  if (src === dst) return "";   // a table joined to itself: the pair can't say which side is which
+  if (src === dst) return null;   // a table joined to itself: the pair can't say which side is which
+  const link = (aAlias, aField, bAlias, bField) => ({ a: { alias: aAlias, field: aField }, b: { alias: bAlias, field: bField } });
   const m = (j.pair || "").match(PAIR_RE);
   if (m) {
     const [, ta, fa, tb, fb] = m;
     const map = (t) => (t.toLowerCase() === src ? from.alias : t.toLowerCase() === dst ? alias : null);
-    if (map(ta) && map(tb) && map(ta) !== map(tb)) return `${map(ta)}.${fa} = ${map(tb)}.${fb}`;
+    if (map(ta) && map(tb) && map(ta) !== map(tb)) return link(map(ta), fa, map(tb), fb);
   }
   const has = (table, f) => (state.details[table]?.fields || []).find((x) => x.id.toLowerCase() === f);
   const fkFrom = has(from.table, dst), pkTo = has(j.target, "id");
-  if (fkFrom && pkTo) return `${from.alias}.${fkFrom.id} = ${alias}.${pkTo.id}`;
+  if (fkFrom && pkTo) return link(from.alias, fkFrom.id, alias, pkTo.id);
   const fkTo = has(j.target, src), pkFrom = has(from.table, "id");
-  if (fkTo && pkFrom) return `${alias}.${fkTo.id} = ${from.alias}.${pkFrom.id}`;
-  return "";
+  if (fkTo && pkFrom) return link(alias, fkTo.id, from.alias, pkFrom.id);
+  return null;
 }
 
 function renderActiveJoins() {
@@ -232,25 +238,21 @@ $("addFilter").addEventListener("click", () => {
 $("limit").addEventListener("input", buildSql);
 
 // ---------- 5. build SQL ----------
-function sqlValue(v) {
-  if (/^-?\d+(\.\d+)?$/.test(v)) return v;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `TO_DATE('${v}', 'YYYY-MM-DD')`;
-  return `'${v.replace(/'/g, "''")}'`;
-}
+// "t0.entity"  ->  { alias: "t0", field: "entity" }
+const fieldOf = (key) => { const [alias, field] = key.split("."); return { alias, field }; };
 function buildSql() {
   if (!state.base) return;
-  const cols = state.selected.length ? state.selected : ["t0.*"];
-  const [base, ...joins] = state.sources;
-  const where = [...document.querySelectorAll("#filters .filter")].map((r) => {
-    const f = r.querySelector(".f").value, op = r.querySelector(".op").value, v = r.querySelector(".v").value;
-    return op.startsWith("IS") ? `${f} ${op}` : `${f} ${op} ${sqlValue(v)}`;
+  // filters are hidden columns whose criteria start with the chosen operator
+  const filters = [...document.querySelectorAll("#filters .filter")].map((r) => {
+    const op = r.querySelector(".op").value, v = r.querySelector(".v").value;
+    return { ...fieldOf(r.querySelector(".f").value), show: false, criteria: op.startsWith("IS") ? op : `${op} ${sqlValue(v)}` };
   });
-  const limit = parseInt($("limit").value, 10);
-  if (limit > 0) where.push(`ROWNUM <= ${limit}`);
-  $("sql").value =
-    `SELECT ${cols.join(",\n       ")}\nFROM ${base.table} t0` +
-    joins.map((j) => `\nLEFT JOIN ${j.table} ${j.alias} ON ${j.on}`).join("") +
-    (where.length ? `\nWHERE ${where.join("\n  AND ")}` : "");
+  const { sql } = generateSql({
+    tables: state.sources,
+    joins: state.sources.slice(1).map((s) => ({ ...s.link, type: "LEFT" })),
+    columns: [...state.selected.map((k) => ({ ...fieldOf(k), show: true })), ...filters],
+  });
+  $("sql").value = withRownumLimit(sql, parseInt($("limit").value, 10));
 }
 
 // ---------- run + results ----------

@@ -156,6 +156,8 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `limit.js` (today's `ROWNUM` Limit, until paged fetching) |
+| `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
 | `icons/` | `logo.svg` (source) and the PNG icons made from it |
