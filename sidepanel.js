@@ -297,7 +297,13 @@ $("csv").addEventListener("click", () => {
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
 });
 
-$("designer").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("builder.html") }));
+// The Query Designer opens locked to the Account of the active tab, and only ever runs there.
+$("designer").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const host = tab?.url ? new URL(tab.url).hostname : "";
+  if (!accountOf(host)) return status("Open a NetSuite tab first.", true);
+  chrome.tabs.create({ url: chrome.runtime.getURL(`builder.html?host=${encodeURIComponent(host)}`) });
+});
 
 // start
 showAccount();

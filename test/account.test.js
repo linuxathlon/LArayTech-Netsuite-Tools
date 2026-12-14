@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountOf, badgeOf } from "../shared/account.js";
+import { accountOf, badgeOf, tabOfAccount } from "../shared/account.js";
 
 test("a production hostname gives the Account ID and production", () => {
   assert.deepEqual(accountOf("1234567.app.netsuite.com"), { id: "1234567", environment: "production" });
@@ -34,4 +34,32 @@ test("a production Account's badge is red and names the Account and its Environm
 test("a sandbox's badge is green and a release preview's is amber", () => {
   assert.deepEqual(badgeOf(accountOf("1234567-sb2.app.netsuite.com")), { text: "1234567_SB2 · Sandbox", colour: "green" });
   assert.deepEqual(badgeOf(accountOf("1234567-rp.app.netsuite.com")), { text: "1234567_RP · Release Preview", colour: "amber" });
+});
+
+test("queries go to a tab of the locked Account, even when another Account's tab was used more recently", () => {
+  const tabs = [
+    { id: 1, url: "https://1234567-sb1.app.netsuite.com/app/center/card.nl", lastAccessed: 100 },
+    { id: 2, url: "https://1234567.app.netsuite.com/app/center/card.nl", lastAccessed: 200 },
+  ];
+  assert.equal(tabOfAccount(tabs, "1234567_SB1").id, 1);
+});
+
+test("with several tabs of the locked Account open, queries go to the one used most recently", () => {
+  const tabs = [
+    { id: 1, url: "https://1234567-sb1.app.netsuite.com/app/center/card.nl", lastAccessed: 100 },
+    { id: 2, url: "https://1234567-sb1.app.netsuite.com/app/common/search/searchresults.nl", lastAccessed: 300 },
+    { id: 3, url: "https://1234567.app.netsuite.com/app/center/card.nl", lastAccessed: 400 },
+  ];
+  assert.equal(tabOfAccount(tabs, "1234567_SB1").id, 2);
+});
+
+test("with no tab of the locked Account open, there is no tab to run in", () => {
+  const tabs = [
+    { id: 1, url: "https://1234567.app.netsuite.com/app/center/card.nl", lastAccessed: 100 },
+    { id: 2, url: "https://1234567-sb2.app.netsuite.com/app/center/card.nl", lastAccessed: 200 },
+    { id: 3, url: "chrome://newtab/", lastAccessed: 300 },
+    { id: 4, lastAccessed: 400 },
+  ];
+  assert.equal(tabOfAccount(tabs, "1234567_SB1"), null);
+  assert.equal(tabOfAccount([], "1234567_SB1"), null);
 });

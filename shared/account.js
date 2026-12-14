@@ -24,3 +24,11 @@ export function badgeOf(account) {
   const { name, colour } = BADGES[account.environment];
   return { text: `${account.id} · ${name}`, colour };
 }
+
+// The tab a locked tool sends its requests to: the most recently used tab of that Account,
+// never another Account's. tabs are Chrome's, with url and lastAccessed. null when none is open.
+export function tabOfAccount(tabs, accountId) {
+  return tabs
+    .filter((tab) => tab.url && accountOf(new URL(tab.url).hostname)?.id === accountId)
+    .reduce((best, tab) => (!best || (tab.lastAccessed || 0) > (best.lastAccessed || 0) ? tab : best), null);
+}
