@@ -27,7 +27,7 @@ The short name a query gives one table, built from the table's initials (`t`, `t
 _Avoid_: table prefix
 
 **Limit**:
-The most rows a run fetches. It never changes the query's SQL.
+The most rows a run fetches. It never changes the SQL a person sees or saves: only the run wraps the query in `ROWNUM` windows (ADR 0002).
 _Avoid_: ROWNUM, max rows, row cap
 
 ## Library
