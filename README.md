@@ -99,9 +99,13 @@ Criteria on different fields are combined with `AND`.
 
 ### Saving
 
-- **Save** stores the current design under a name; **Open saved…** brings it back.
+- **Save** stores the query in the Query Library under a name, for this Account; **Open saved…** brings it back.
+  The SuiteQL Builder has the same two controls under its SQL box.
+- A query reopens in the tool that built it, with its tables, joins, fields and filters. SQL edited or
+  typed by hand is saved as SQL only. It opens in the SQL box, ready to run, and so does a query built
+  in the other tool.
 - The design you are working on is kept automatically and restored next time.
-- **Clear** empties the canvas (saved designs are not affected).
+- **Clear** empties the canvas (Saved queries are not affected).
 
 Designs are stored per NetSuite account, so sandbox and production keep separate lists.
 

@@ -1,7 +1,7 @@
 // SQL generation: turns a query (tables, joins, columns) into SuiteQL.
 // Both tools convert their Design into this shape. Plain module: no Chrome or NetSuite code.
 // It never adds a row limit: the Limit is applied when the query runs, not in its SQL.
-import { criteriaSql } from "./criteria.js";
+import { criteriaSql, sqlValue } from "./criteria.js";
 
 export function generateSql({ tables, joins, columns }) {
   const [first, ...rest] = tables;
@@ -38,4 +38,20 @@ export function designSql({ nodes, edges, cols }) {
     columns: cols.map((c) => ({ ...c, criteria: c.crit, as: `${c.alias}_${c.field}` })),
   });
   return (notJoined.length ? `-- Not joined (left out): ${notJoined.join(", ")}\n` : "") + sql;
+}
+
+// The SQL a SuiteQL Builder Design gives, exactly as the Builder shows it.
+// sources: the table first, then its joins (all LEFT); selected: "alias.field" keys;
+// filters: hidden columns whose criteria start with the chosen operator.
+export function builderSql({ sources, selected, filters }) {
+  const fieldOf = (key) => { const [alias, field] = key.split("."); return { alias, field }; };
+  const { sql } = generateSql({
+    tables: sources,
+    joins: sources.slice(1).map((s) => ({ ...s.link, type: "LEFT" })),
+    columns: [
+      ...selected.map((k) => ({ ...fieldOf(k), show: true })),
+      ...filters.map((f) => ({ ...fieldOf(f.field), show: false, criteria: f.op.startsWith("IS") ? f.op : `${f.op} ${sqlValue(f.value)}` })),
+    ],
+  });
+  return sql;
 }

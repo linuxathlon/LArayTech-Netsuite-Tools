@@ -7,7 +7,7 @@ import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
-import { emptyLibrary, addQuery, queriesFor, openQuery, moveOldSaves } from "./shared/library.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } from "./shared/library.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -471,24 +471,31 @@ async function refreshSaved() {
   const names = LOCKED ? queriesFor(await libraryGet(), LOCKED.id).map((q) => q.name) : [];
   $("openSel").innerHTML = `<option value="">Open saved…</option>` + names.map((n) => `<option>${esc(n)}</option>`).join("");
 }
+// Saves the SQL box with the canvas as its Design; SQL edited by hand is saved as SQL alone.
 $("saveBtn").onclick = async () => {
-  if (!S.nodes.length) return status("Nothing to save yet.", true);
+  if (!$("sql").value.trim()) return status("Nothing to save yet.", true);
   if (!LOCKED) return status("Open the Query Designer from the SuiteQL Builder.", true);
   const name = prompt("Name this query:");
   if (!name) return;
-  await librarySet(addQuery(await libraryGet(), {
+  const library = addQuery(await libraryGet(), {
     name, folder: "My queries", account: LOCKED.id, sql: $("sql").value,
-    design: { tool: "Query Designer", ...snapshot() },
-  }));
+    design: S.nodes.length ? { tool: "Query Designer", ...snapshot() } : undefined,
+  });
+  await librarySet(library);
   await refreshSaved();
-  status(`Saved "${name}".`);
+  const kept = openQuery(library, LOCKED.id, name).design;
+  status(kept || !S.nodes.length ? `Saved "${name}".` : `Saved "${name}" as SQL: it was edited by hand, so it reopens in the SQL box.`);
 };
 $("openSel").onchange = async (e) => {
   const query = LOCKED && openQuery(await libraryGet(), LOCKED.id, e.target.value);
   e.target.value = "";
   if (!query) return;
-  if (query.design?.tool !== "Query Designer") return status(`"${query.name}" was not built in the Query Designer.`, true);
-  await restore(query.design);
+  if (openAs(query, "Query Designer") === "design") return restore(query.design);
+  // Not built here: the canvas is cleared and its SQL goes into the SQL box, ready to run.
+  Object.assign(S, { nodes: [], edges: [], cols: [] });
+  clearResults(); renderAll();
+  $("sql").value = query.sql;
+  status(`Opened "${query.name}" as SQL.`);
 };
 $("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); clearResults(); renderAll(); };
 

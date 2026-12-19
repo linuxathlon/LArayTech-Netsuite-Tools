@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // SuiteQL Builder side panel: tables, fields and joins come from NetSuite's Records Catalog.
-import { sqlValue } from "./shared/criteria.js";
-import { generateSql } from "./shared/sql.js";
+import { builderSql } from "./shared/sql.js";
 import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias } from "./shared/alias.js";
 import { accountOf, badgeOf } from "./shared/account.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -16,6 +16,7 @@ const state = {
   tables: [],                 // [{id, label}]
   base: null,                 // {id, label}
   sources: [],                // [{alias, table, label, link}] the base first, then joins; link = {a, b}: the fields it joins on
+  account: null,             // the Account of the active tab: where queries run and are saved
   view: "",                   // which source the field list is showing
   details: {},                // tableId -> {fields, joins}
   selected: [],               // ["t.tranid", "c.companyname", ...]
@@ -42,6 +43,8 @@ const runSql = async (sql) => (await send({ type: "RUN_SQL", sql })).rows;
 async function showAccount() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const account = tab?.url ? accountOf(new URL(tab.url).hostname) : null;
+  state.account = account;
+  refreshSaved();
   const el = $("acct");
   el.hidden = !account;
   if (!account) return;
@@ -239,36 +242,36 @@ function allFieldKeys() {
 }
 $("addFilter").addEventListener("click", () => {
   if (!state.base) return status("Pick a table first.", true);
+  addFilterRow();
+  buildSql();
+});
+function addFilterRow({ field, op, value } = {}) {
   const row = document.createElement("div");
   row.className = "filter";
   row.innerHTML =
     `<select class="f">${allFieldKeys().map((k) => `<option>${esc(k)}</option>`).join("")}</select>` +
     `<select class="op">${OPS.map((o) => `<option>${o}</option>`).join("")}</select>` +
     `<input class="v" placeholder="value"><button class="sec x">✕</button>`;
+  if (field) row.querySelector(".f").value = field;
+  if (op) row.querySelector(".op").value = op;
+  if (value) row.querySelector(".v").value = value;
   row.querySelector(".x").onclick = () => { row.remove(); buildSql(); };
   row.addEventListener("input", buildSql);
   row.addEventListener("change", buildSql);
   $("filters").appendChild(row);
-  buildSql();
-});
+}
 $("allRows").addEventListener("change", () => { $("limit").disabled = $("allRows").checked; });
 
 // ---------- 5. build SQL ----------
-// "t.entity"  ->  { alias: "t", field: "entity" }
-const fieldOf = (key) => { const [alias, field] = key.split("."); return { alias, field }; };
+// The Builder's Design: what it needs to reopen a Saved query as it was built.
+function builderDesign() {
+  const filters = [...document.querySelectorAll("#filters .filter")].map((r) =>
+    ({ field: r.querySelector(".f").value, op: r.querySelector(".op").value, value: r.querySelector(".v").value }));
+  return { tool: "SuiteQL Builder", sources: state.sources, selected: state.selected, filters };
+}
 function buildSql() {
   if (!state.base) return;
-  // filters are hidden columns whose criteria start with the chosen operator
-  const filters = [...document.querySelectorAll("#filters .filter")].map((r) => {
-    const op = r.querySelector(".op").value, v = r.querySelector(".v").value;
-    return { ...fieldOf(r.querySelector(".f").value), show: false, criteria: op.startsWith("IS") ? op : `${op} ${sqlValue(v)}` };
-  });
-  const { sql } = generateSql({
-    tables: state.sources,
-    joins: state.sources.slice(1).map((s) => ({ ...s.link, type: "LEFT" })),
-    columns: [...state.selected.map((k) => ({ ...fieldOf(k), show: true })), ...filters],
-  });
-  $("sql").value = sql;   // exactly what runs: the Limit only stops fetching (ADR 0002)
+  $("sql").value = builderSql(builderDesign());   // exactly what runs: the Limit only stops fetching (ADR 0002)
 }
 
 // ---------- run + results ----------
@@ -325,6 +328,58 @@ $("csv").addEventListener("click", () => {
   navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
 });
+
+// ---------- Query Library: Saved queries of the active tab's Account ----------
+async function libraryGet() { return (await chrome.storage.local.get("library")).library || emptyLibrary(); }
+async function librarySet(library) { await chrome.storage.local.set({ library }); }
+async function refreshSaved() {
+  const names = state.account ? queriesFor(await libraryGet(), state.account.id).map((q) => q.name) : [];
+  $("openSel").innerHTML = `<option value="">Open saved…</option>` + names.map((n) => `<option>${esc(n)}</option>`).join("");
+}
+// Saves the SQL box with the Builder's Design; SQL edited by hand is saved as SQL alone.
+$("save").addEventListener("click", async () => {
+  const name = $("saveName").value.trim(), sql = $("sql").value;
+  if (!sql.trim()) return status("Nothing to save yet.", true);
+  if (!state.account) return status("Open a NetSuite tab first.", true);
+  if (!name) return status("Name the query first.", true);
+  const library = addQuery(await libraryGet(), {
+    name, folder: "My queries", account: state.account.id, sql, design: state.base ? builderDesign() : undefined,
+  });
+  await librarySet(library);
+  await refreshSaved();
+  const kept = openQuery(library, state.account.id, name).design;
+  status(kept || !state.base ? `Saved "${name}".` : `Saved "${name}" as SQL: it was edited by hand, so it reopens in the SQL box.`);
+});
+$("openSel").addEventListener("change", async (e) => {
+  const query = state.account && openQuery(await libraryGet(), state.account.id, e.target.value);
+  e.target.value = "";
+  if (!query) return;
+  $("saveName").value = query.name;
+  try {
+    if (openAs(query, "SuiteQL Builder") === "design") await restoreDesign(query.design);
+    else openSql(query.sql);
+    status(`Opened "${query.name}".`);
+  } catch (err) { status(err.message, true); }
+});
+// Reopens a Builder Design with its table, joins, fields and filters.
+async function restoreDesign({ sources, selected, filters }) {
+  for (const s of sources) await getDetail(s.table);
+  state.base = { id: sources[0].table, label: sources[0].label };
+  state.sources = sources;
+  state.view = sources[0].alias;
+  state.selected = [...selected];
+  $("filters").innerHTML = "";
+  filters.forEach(addFilterRow);
+  renderFields(); renderJoins(); renderActiveJoins(); buildSql();
+}
+// A Saved query with no Builder Design: its SQL goes into the SQL box, ready to run, and the selections are cleared.
+function openSql(sql) {
+  Object.assign(state, { base: null, sources: [], view: "", selected: [] });
+  $("filters").innerHTML = $("activeJoins").innerHTML = "";
+  $("tableName").textContent = "";
+  $("fields").innerHTML = $("joins").innerHTML = '<em class="muted">Pick a table.</em>';
+  $("sql").value = sql;
+}
 
 // The Query Designer opens locked to the Account of the active tab, and only ever runs there.
 $("designer").addEventListener("click", async () => {

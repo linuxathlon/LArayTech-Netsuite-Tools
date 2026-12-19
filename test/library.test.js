@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyLibrary, addQuery, queriesFor, openQuery, moveOldSaves } from "../shared/library.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } from "../shared/library.js";
 
 const design = { tool: "Query Designer", nodes: [{ alias: "t", table: "transaction", label: "Transaction", x: 0, y: 0 }], edges: [], cols: [] };
 const open = { name: "Open orders", folder: "My queries", account: "1234567", sql: "SELECT t.*\nFROM transaction t", design };
@@ -21,7 +21,7 @@ test("an Account sees its own Saved queries and the all-Accounts ones, by name, 
 });
 
 test("saving again under a name the Account already has replaces that Saved query", () => {
-  const changed = { ...open, sql: "SELECT t.id\nFROM transaction t" };
+  const changed = { ...open, folder: "Archive" };
   const sandboxCopy = { ...open, account: "1234567_SB1" };
   let library = emptyLibrary();
   for (const q of [open, sandboxCopy, changed]) library = addQuery(library, q);
@@ -89,4 +89,42 @@ test("old saves move over only once, so a later Save under the same name is neve
   const moved = moveOldSaves(emptyLibrary(), storage);
   const resaved = addQuery(moved, { ...open, name: "Orders", folder: "Imported designs" });
   assert.deepEqual(moveOldSaves(resaved, storage), resaved);
+});
+
+// A SuiteQL Builder Design and the SQL the Builder shows for it.
+const builderDesign = {
+  tool: "SuiteQL Builder",
+  sources: [{ alias: "c", table: "customer", label: "Customer", link: null }],
+  selected: ["c.companyname"],
+  filters: [{ field: "c.isinactive", op: "=", value: "F" }],
+};
+const customers = {
+  name: "Active customers", folder: "My queries", account: "1234567",
+  sql: "SELECT c.companyname\nFROM customer c\nWHERE c.isinactive = 'F'", design: builderDesign,
+};
+
+test("a SuiteQL Builder query is saved and listed with its Design", () => {
+  const library = addQuery(emptyLibrary(), customers);
+  assert.deepEqual(queriesFor(library, "1234567"), [customers]);
+});
+
+test("SQL edited by hand in either tool's SQL box is saved as SQL with no Design", () => {
+  const editedBuilder = { ...customers, sql: customers.sql + "\nORDER BY c.companyname" };
+  const editedDesigner = { ...open, name: "Edited", sql: "SELECT t.id\nFROM transaction t" };
+  let library = emptyLibrary();
+  for (const q of [editedBuilder, editedDesigner]) library = addQuery(library, q);
+  assert.deepEqual(queriesFor(library, "1234567"), [
+    { name: "Active customers", folder: "My queries", account: "1234567", sql: editedBuilder.sql },
+    { name: "Edited", folder: "My queries", account: "1234567", sql: editedDesigner.sql },
+  ]);
+});
+
+test("a tool reopens its own Designs with their selections; any other Saved query goes into its SQL box", () => {
+  const typed = { name: "Typed", folder: "My queries", account: "1234567", sql: "SELECT 1 FROM dual" };
+  assert.equal(openAs(customers, "SuiteQL Builder"), "design");
+  assert.equal(openAs(open, "Query Designer"), "design");
+  assert.equal(openAs(open, "SuiteQL Builder"), "sql");
+  assert.equal(openAs(customers, "Query Designer"), "sql");
+  assert.equal(openAs(typed, "SuiteQL Builder"), "sql");
+  assert.equal(openAs(typed, "Query Designer"), "sql");
 });
