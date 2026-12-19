@@ -3,7 +3,7 @@
 // SuiteQL Builder side panel: tables, fields and joins come from NetSuite's Records Catalog.
 import { sqlValue } from "./shared/criteria.js";
 import { generateSql } from "./shared/sql.js";
-import { withRownumLimit } from "./shared/limit.js";
+import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { newAlias } from "./shared/alias.js";
 import { accountOf, badgeOf } from "./shared/account.js";
 
@@ -250,7 +250,7 @@ $("addFilter").addEventListener("click", () => {
   $("filters").appendChild(row);
   buildSql();
 });
-$("limit").addEventListener("input", buildSql);
+$("allRows").addEventListener("change", () => { $("limit").disabled = $("allRows").checked; });
 
 // ---------- 5. build SQL ----------
 // "t.entity"  ->  { alias: "t", field: "entity" }
@@ -267,19 +267,40 @@ function buildSql() {
     joins: state.sources.slice(1).map((s) => ({ ...s.link, type: "LEFT" })),
     columns: [...state.selected.map((k) => ({ ...fieldOf(k), show: true })), ...filters],
   });
-  $("sql").value = withRownumLimit(sql, parseInt($("limit").value, 10));
+  $("sql").value = sql;   // exactly what runs: the Limit only stops fetching (ADR 0002)
 }
 
 // ---------- run + results ----------
+let cancelRun = null;
 $("run").addEventListener("click", async () => {
+  const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
+  if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
+  const run = new AbortController();
+  cancelRun = () => run.abort();
+  running(true);
   status("Running…");
   try {
     const t0 = performance.now();
-    state.lastRows = await runSql($("sql").value);
-    renderResults(state.lastRows);
-    status(`${state.lastRows.length} rows in ${Math.round(performance.now() - t0)} ms`);
+    const { rows, stopped } = await fetchRows({
+      fetchWindow: windowFetcher(runSql, $("sql").value),
+      limit,
+      signal: run.signal,
+      onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
+    });
+    state.lastRows = rows;
+    renderResults(rows);
+    const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
+    if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add filters to fetch fewer rows.`, true);
+    else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
+    else status(`${n} rows in ${ms} ms`);
   } catch (e) { $("results").innerHTML = ""; status(e.message, true); }
+  finally { running(false); }
 });
+$("cancel").addEventListener("click", () => cancelRun?.());
+function running(on) {
+  $("run").disabled = on;
+  $("progress").hidden = $("cancel").hidden = !on;
+}
 function renderResults(rows) {
   if (!rows.length) { $("results").innerHTML = "<em>No rows.</em>"; return; }
   const cols = Object.keys(rows[0]);

@@ -91,9 +91,12 @@
         <textarea id="sql" spellcheck="false"></textarea>
         <div id="actions">
           <button id="runBtn">Run ▶</button>
-          <label>Limit <input type="number" id="limit" value="100" style="width:70px"></label>
+          <label>Limit <input type="number" id="limit" value="100" min="1" style="width:70px"></label>
+          <label><input type="checkbox" id="allRows"> All rows</label>
           <button class="sec" id="copySql">Copy SQL</button>
           <button class="sec" id="copyCsv">Copy CSV</button>
+          <progress id="progress" hidden></progress>
+          <button class="sec" id="cancelBtn" hidden>Cancel</button>
           <span id="status"></span>
         </div>
         <div id="results"></div>
