@@ -4,6 +4,7 @@
 // Tables, fields and relationships come from NetSuite's Records Catalog.
 import { generateSql } from "./shared/sql.js";
 import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
+import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
 
@@ -418,7 +419,7 @@ $("runBtn").onclick = async () => {
     if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add criteria to fetch fewer rows.`, true);
     else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
     else status(`${n} rows in ${ms} ms`);
-  } catch (e) { $("results").innerHTML = ""; status(e.message, true); }
+  } catch (e) { clearResults(); status(e.message, true); }
   finally { running(false); }
 };
 $("cancelBtn").onclick = () => cancelRun?.();
@@ -426,18 +427,27 @@ function running(on) {
   $("runBtn").disabled = on;
   $("progress").hidden = $("cancelBtn").hidden = !on;
 }
-function renderResults(rows) {
-  if (!rows.length) { $("results").innerHTML = "<em style='padding:8px;display:block'>No rows.</em>"; return; }
-  const cols = Object.keys(rows[0]);
-  $("results").innerHTML = `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
-    rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("") + `</tbody></table>`;
+// The grid draws one page of about 100 rows at a time, so large results never freeze the tab.
+let page = 1;
+function renderResults(rows, to = 1) {
+  if (!rows.length) { clearResults(); $("results").innerHTML = "<em style='padding:8px;display:block'>No rows.</em>"; return; }
+  const p = resultsPage(rows, to);
+  page = p.page;
+  $("pageLabel").textContent = p.label;
+  $("prevPage").disabled = p.page <= 1;
+  $("nextPage").disabled = p.page >= p.pages;
+  $("pager").hidden = false;
+  $("results").innerHTML = resultsTable(rows, p.page);
+  $("results").scrollTop = 0;
 }
+function clearResults() { $("results").innerHTML = ""; $("pager").hidden = true; }
+$("prevPage").onclick = () => renderResults(S.lastRows, page - 1);
+$("nextPage").onclick = () => renderResults(S.lastRows, page + 1);
 $("copySql").onclick = () => { navigator.clipboard.writeText($("sql").value); status("SQL copied."); };
 $("copyCsv").onclick = () => {
   const rows = S.lastRows;
   if (!rows.length) return status("Run a query first.", true);
-  const cols = Object.keys(rows[0]), q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  navigator.clipboard.writeText([cols.map(q).join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n"));
+  navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
 };
 
@@ -472,7 +482,7 @@ $("openSel").onchange = async (e) => {
   if (saved[e.target.value]) await restore(saved[e.target.value]);
   e.target.value = "";
 };
-$("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); $("results").innerHTML = ""; renderAll(); };
+$("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); clearResults(); renderAll(); };
 
 // ---------------- add table ----------------
 $("addBtn").onclick = () => { addNode($("tableInput").value); $("tableInput").value = ""; };

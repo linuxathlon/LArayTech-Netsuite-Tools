@@ -36,6 +36,8 @@
   th, td { border: 1px solid #e5e6f2; padding: 3px 6px; white-space: nowrap; }
   th { background: #eef0fb; position: sticky; top: 0; }
   #results { overflow: auto; max-height: 300px; }
+  #pager { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  #pager button { padding: 2px 10px; } #pager button:disabled { opacity: .4; cursor: default; }
   .muted { color: #8a8cb0; }
 </style>
 </head>
@@ -76,7 +78,10 @@
     <div id="status"></div>
   </section>
 
-  <section><div id="results"></div></section>
+  <section>
+    <div id="pager" hidden><button class="sec" id="prevPage">‹ Prev</button><span id="pageLabel"></span><button class="sec" id="nextPage">Next ›</button></div>
+    <div id="results"></div>
+  </section>
 
   <script type="module" src="sidepanel.js"></script>
 </body>
