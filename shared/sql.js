@@ -29,3 +29,13 @@ export function generateSql({ tables, joins, columns }) {
     (sort.length ? `\nORDER BY ${sort.join(", ")}` : "");
   return { sql, notJoined };
 }
+
+// The SQL a Query Designer Design gives, exactly as the Designer shows it: each column is named alias_field.
+export function designSql({ nodes, edges, cols }) {
+  const { sql, notJoined } = generateSql({
+    tables: nodes,
+    joins: edges,
+    columns: cols.map((c) => ({ ...c, criteria: c.crit, as: `${c.alias}_${c.field}` })),
+  });
+  return (notJoined.length ? `-- Not joined (left out): ${notJoined.join(", ")}\n` : "") + sql;
+}

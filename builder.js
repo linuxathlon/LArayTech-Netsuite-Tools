@@ -2,11 +2,12 @@
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // Query Designer: Access-style canvas for SuiteQL.
 // Tables, fields and relationships come from NetSuite's Records Catalog.
-import { generateSql } from "./shared/sql.js";
+import { designSql } from "./shared/sql.js";
 import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, moveOldSaves } from "./shared/library.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -383,14 +384,8 @@ $("gridWrap").addEventListener("input", (e) => {
 
 // ---------------- SQL ----------------
 function buildSql() {
-  if (!S.nodes.length) { $("sql").value = ""; return; }
-  const { sql, notJoined } = generateSql({
-    tables: S.nodes,
-    joins: S.edges,
-    columns: S.cols.map((c) => ({ ...c, criteria: c.crit, as: `${c.alias}_${c.field}` })),
-  });
-  $("sql").value = (notJoined.length ? `-- Not joined (left out): ${notJoined.join(", ")}\n` : "") +
-    sql;   // exactly what runs: the Limit only stops fetching (ADR 0002)
+  // exactly what runs: the Limit only stops fetching (ADR 0002)
+  $("sql").value = S.nodes.length ? designSql({ nodes: S.nodes, edges: S.edges, cols: S.cols }) : "";
 }
 $("allRows").addEventListener("change", () => { $("limit").disabled = $("allRows").checked; persist(); });
 $("limit").addEventListener("change", persist);
@@ -462,24 +457,38 @@ async function restore(snap) {
   if (snap.limit && snap.limit !== "all") $("limit").value = snap.limit;
   renderAll();
 }
+// Saved queries live in the Query Library: one store for the whole extension, not one per host.
+async function libraryGet() { return (await chrome.storage.local.get("library")).library || emptyLibrary(); }
+async function librarySet(library) { await chrome.storage.local.set({ library }); }
+// The first time this version runs, the old per-host Designer saves move into the library (their keys stay).
+async function moveOldDesignerSaves() {
+  const storage = await chrome.storage.local.get(null);
+  const library = storage.library || emptyLibrary();
+  if (!library.movedOldSaves) await librarySet(moveOldSaves(library, storage));
+}
+// Open lists only the Saved queries of the Designer's Account (and the all-Accounts ones).
 async function refreshSaved() {
-  const saved = (await cacheGet("designer:saved")) || {};
-  $("openSel").innerHTML = `<option value="">Open saved…</option>` + Object.keys(saved).sort().map((k) => `<option>${esc(k)}</option>`).join("");
+  const names = LOCKED ? queriesFor(await libraryGet(), LOCKED.id).map((q) => q.name) : [];
+  $("openSel").innerHTML = `<option value="">Open saved…</option>` + names.map((n) => `<option>${esc(n)}</option>`).join("");
 }
 $("saveBtn").onclick = async () => {
   if (!S.nodes.length) return status("Nothing to save yet.", true);
+  if (!LOCKED) return status("Open the Query Designer from the SuiteQL Builder.", true);
   const name = prompt("Name this query:");
   if (!name) return;
-  const saved = (await cacheGet("designer:saved")) || {};
-  saved[name] = snapshot();
-  await cacheSet("designer:saved", saved);
+  await librarySet(addQuery(await libraryGet(), {
+    name, folder: "My queries", account: LOCKED.id, sql: $("sql").value,
+    design: { tool: "Query Designer", ...snapshot() },
+  }));
   await refreshSaved();
   status(`Saved "${name}".`);
 };
 $("openSel").onchange = async (e) => {
-  const saved = (await cacheGet("designer:saved")) || {};
-  if (saved[e.target.value]) await restore(saved[e.target.value]);
+  const query = LOCKED && openQuery(await libraryGet(), LOCKED.id, e.target.value);
   e.target.value = "";
+  if (!query) return;
+  if (query.design?.tool !== "Query Designer") return status(`"${query.name}" was not built in the Query Designer.`, true);
+  await restore(query.design);
 };
 $("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); clearResults(); renderAll(); };
 
@@ -493,9 +502,10 @@ window.addEventListener("resize", () => drawEdges());
 (async () => {
   showAccount();
   try {
+    await moveOldDesignerSaves();
+    await refreshSaved();
     status("Loading tables from the Records Catalog…");
     await loadTables();
-    await refreshSaved();
     await restore(await cacheGet("designer:current"));
     status(`${S.tables.length} tables available.`);
   } catch (e) { status(e.message, true); }

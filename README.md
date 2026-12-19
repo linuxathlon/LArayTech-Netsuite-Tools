@@ -161,15 +161,17 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
-| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV) |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `library.js` (the Query Library's Saved queries) |
 | `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
 | `icons/` | `logo.svg` (source) and the PNG icons made from it |
 | `store/` | Chrome Web Store kit: `build-zip.ps1` (builds the upload ZIP), listing texts, privacy policy, promo images |
 
-Storage keys in `chrome.storage.local` are prefixed with the NetSuite host, for example
-`1234567.app.netsuite.com:tables`, `…:detail:<table>`, `…:designer:current`, `…:designer:saved`.
+The Query Library is one `library` key in `chrome.storage.local`, shared by every Account: each
+Saved query names its Account (or `all`). The other keys are prefixed with the NetSuite host, for example
+`1234567.app.netsuite.com:tables`, `…:detail:<table>`, `…:designer:current`. Before 0.4 the Query Designer
+saved under `…:designer:saved`; those saves move into the library once, and the old key is left in place.
 
 **Privacy:** the extension talks only to the NetSuite account you are logged into. It sends
 no data anywhere else.
