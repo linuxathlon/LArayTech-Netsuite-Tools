@@ -13,6 +13,7 @@ const SCRIPTS = {
   "content.js": "commonjs",
   "page.js": "commonjs",
   "shared/library-panel.js": "module",
+  "shared/excel-file.js": "module",
 };
 
 for (const [file, type] of Object.entries(SCRIPTS)) {

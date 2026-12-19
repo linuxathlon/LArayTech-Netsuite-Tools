@@ -9,6 +9,8 @@ import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
 import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } from "./shared/library.js";
 import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
+import { designFieldTypes } from "./shared/excel.js";
+import { downloadXlsx } from "./shared/excel-file.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -21,6 +23,8 @@ const S = {
   edges: [],       // [{id, a:{alias,field}, b:{alias,field}, type}]
   cols: [],        // [{alias, field, sort, show, crit}]
   lastRows: [],
+  lastFieldTypes: {},  // Records Catalog type of each column of lastRows, when its SQL was the Design's
+  dateFormat: "",     // the person's NetSuite date format, as the last run reported it
 };
 
 // ---------------- NetSuite messaging ----------------
@@ -51,7 +55,11 @@ async function send(msg) {
   return res;
 }
 const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
-const runSql = async (sql) => (await send({ type: "RUN_SQL", sql })).rows;
+const runSql = async (sql) => {
+  const res = await send({ type: "RUN_SQL", sql });
+  S.dateFormat = res.dateFormat || "";
+  return res.rows;
+};
 function status(m, err = false) { $("status").textContent = m; $("status").className = err ? "err" : ""; }
 
 async function cacheGet(k) { const key = `${S.host}:${k}`; return (await chrome.storage.local.get(key))[key]; }
@@ -402,6 +410,9 @@ $("runBtn").onclick = async () => {
   status("Running…");
   try {
     const t0 = performance.now();
+    // the Design's field types describe the columns only while the SQL is exactly the Design's
+    const design = { nodes: S.nodes, edges: S.edges, cols: S.cols };
+    const fieldTypes = S.nodes.length && $("sql").value === designSql(design) ? designFieldTypes(design, typeOf) : {};
     const { rows, stopped } = await fetchRows({
       fetchWindow: windowFetcher(runSql, $("sql").value.replace(/^--.*\n/gm, "")),
       limit,
@@ -409,6 +420,7 @@ $("runBtn").onclick = async () => {
       onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
     });
     S.lastRows = rows;
+    S.lastFieldTypes = fieldTypes;
     renderResults(rows);
     const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
     if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add criteria to fetch fewer rows.`, true);
@@ -444,6 +456,14 @@ $("copyCsv").onclick = () => {
   if (!rows.length) return status("Run a query first.", true);
   navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
+};
+// A field's Records Catalog type, from the tables already loaded
+const typeOf = (table, field) => (S.details[table]?.fields || []).find((f) => f.id === field)?.type;
+$("exportXlsx").onclick = () => {
+  const rows = S.lastRows;
+  if (!rows.length) return status("Run a query first.", true);
+  downloadXlsx(rows, S.lastFieldTypes, S.dateFormat, `${LOCKED?.id || "NetSuite"} Query Designer ${new Date().toISOString().slice(0, 10)}`);
+  status(`${rows.length.toLocaleString()} rows exported to Excel.`);
 };
 
 // ---------------- save / open / restore ----------------
