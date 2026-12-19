@@ -6,7 +6,8 @@ import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias } from "./shared/alias.js";
 import { accountOf, badgeOf } from "./shared/account.js";
-import { emptyLibrary, addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
+import { addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
+import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -330,8 +331,6 @@ $("csv").addEventListener("click", () => {
 });
 
 // ---------- Query Library: Saved queries of the active tab's Account ----------
-async function libraryGet() { return (await chrome.storage.local.get("library")).library || emptyLibrary(); }
-async function librarySet(library) { await chrome.storage.local.set({ library }); }
 async function refreshSaved() {
   const names = state.account ? queriesFor(await libraryGet(), state.account.id).map((q) => q.name) : [];
   $("openSel").innerHTML = `<option value="">Open saved…</option>` + names.map((n) => `<option>${esc(n)}</option>`).join("");
@@ -353,14 +352,21 @@ $("save").addEventListener("click", async () => {
 $("openSel").addEventListener("change", async (e) => {
   const query = state.account && openQuery(await libraryGet(), state.account.id, e.target.value);
   e.target.value = "";
-  if (!query) return;
+  if (query) await openSaved(query);
+});
+// The Query Library panel works on the active tab's Account; an "all Accounts" query opened there runs there.
+$("library").addEventListener("click", () => {
+  if (!state.account) return status("Open a NetSuite tab first.", true);
+  openLibraryPanel({ accountId: state.account.id, onOpen: openSaved, onChange: refreshSaved });
+});
+async function openSaved(query) {
   $("saveName").value = query.name;
   try {
     if (openAs(query, "SuiteQL Builder") === "design") await restoreDesign(query.design);
     else openSql(query.sql);
     status(`Opened "${query.name}".`);
   } catch (err) { status(err.message, true); }
-});
+}
 // Reopens a Builder Design with its table, joins, fields and filters.
 async function restoreDesign({ sources, selected, filters }) {
   for (const s of sources) await getDetail(s.table);
