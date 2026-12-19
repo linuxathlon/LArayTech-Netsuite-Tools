@@ -8,6 +8,7 @@ import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
 import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } from "./shared/library.js";
+import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -458,8 +459,6 @@ async function restore(snap) {
   renderAll();
 }
 // Saved queries live in the Query Library: one store for the whole extension, not one per host.
-async function libraryGet() { return (await chrome.storage.local.get("library")).library || emptyLibrary(); }
-async function librarySet(library) { await chrome.storage.local.set({ library }); }
 // The first time this version runs, the old per-host Designer saves move into the library (their keys stay).
 async function moveOldDesignerSaves() {
   const storage = await chrome.storage.local.get(null);
@@ -489,14 +488,21 @@ $("saveBtn").onclick = async () => {
 $("openSel").onchange = async (e) => {
   const query = LOCKED && openQuery(await libraryGet(), LOCKED.id, e.target.value);
   e.target.value = "";
-  if (!query) return;
+  if (query) await openSaved(query);
+};
+// The Query Library panel works on the locked Account: an "all Accounts" query opened here runs there.
+$("libraryBtn").onclick = () => {
+  if (!LOCKED) return status("Open the Query Designer from the SuiteQL Builder.", true);
+  openLibraryPanel({ accountId: LOCKED.id, onOpen: openSaved, onChange: refreshSaved });
+};
+async function openSaved(query) {
   if (openAs(query, "Query Designer") === "design") return restore(query.design);
   // Not built here: the canvas is cleared and its SQL goes into the SQL box, ready to run.
   Object.assign(S, { nodes: [], edges: [], cols: [] });
   clearResults(); renderAll();
   $("sql").value = query.sql;
   status(`Opened "${query.name}" as SQL.`);
-};
+}
 $("clearBtn").onclick = () => { Object.assign(S, { nodes: [], edges: [], cols: [] }); clearResults(); renderAll(); };
 
 // ---------------- add table ----------------

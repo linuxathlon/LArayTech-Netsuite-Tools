@@ -5,19 +5,21 @@
 import { accountOf } from "./account.js";
 import { designSql, builderSql } from "./sql.js";
 
+// Folders are stored, so one can be empty; "My queries", where Save puts a query, is always there.
 export function emptyLibrary() {
-  return { queries: [] };
+  return { folders: ["My queries"], queries: [] };
 }
 
-// Adds a Saved query. One already saved under that name for that Account is replaced, as Save always did.
+// Adds a Saved query. One the Account already sees by that name is replaced, as Save always did,
+// and the new one stays where that one was filed: its Folder, and "all Accounts" if it was.
 // Only these are stored: never results or credentials. The Design is kept only while the SQL is
 // still what it gives: SQL edited by hand, or typed with no Design, is saved as SQL alone.
 const SQL_OF = { "Query Designer": designSql, "SuiteQL Builder": builderSql };
 export function addQuery(library, { name, folder, account, sql, design }) {
   const keep = design && SQL_OF[design.tool]?.(design) === sql;
-  const query = { name, folder, account, sql, ...(keep ? { design } : {}) };
-  const others = library.queries.filter((q) => !(q.name === name && q.account === account));
-  return { ...library, queries: [...others, query] };
+  const old = openQuery(library, account, name);
+  const query = { name, folder: old?.folder ?? folder, account: old?.account ?? account, sql, ...(keep ? { design } : {}) };
+  return { ...library, queries: [...library.queries.filter((q) => q !== old), query] };
 }
 
 // What one Account sees: its own Saved queries and the ones for all Accounts, sorted by name.
@@ -25,6 +27,23 @@ export function queriesFor(library, accountId) {
   return library.queries
     .filter((q) => q.account === accountId || q.account === "all")
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// What one Account's library shows: every Folder, sorted by name, each with the Saved queries that
+// Account sees in it. A library from before Folders were stored still shows the Folders its queries use.
+// With search text, only the Saved queries whose name holds it (case ignored), in the Folders that hold them.
+export function libraryView(library, accountId, search = "") {
+  const text = search.trim().toLowerCase();
+  const queries = queriesFor(library, accountId).filter((q) => q.name.toLowerCase().includes(text));
+  return foldersOf(library)
+    .map((folder) => ({ folder, queries: queries.filter((q) => q.folder === folder) }))
+    .filter((f) => !text || f.queries.length);
+}
+
+// Every Folder, sorted by name: the stored ones and any a Saved query sits in, as Imported designs does.
+function foldersOf(library) {
+  const folders = new Set([...(library.folders || ["My queries"]), ...library.queries.map((q) => q.folder)]);
+  return [...folders].sort((a, b) => a.localeCompare(b));
 }
 
 // The Saved query an Account opens by name, or null when that Account can't see one by that name.
@@ -55,4 +74,74 @@ export function moveOldSaves(library, storage) {
     }
   }
   return { ...library, movedOldSaves: true };
+}
+
+// Changes the Saved query an Account sees by that name.
+function change(library, accountId, name, edit) {
+  const target = openQuery(library, accountId, name);
+  return { ...library, queries: library.queries.map((q) => (q === target ? edit(q) : q)) };
+}
+
+// Whether a Saved query for account (an Account's ID, or "all") could take this name: it must be free
+// in every Account that would see it, so each name opens one Saved query.
+// The Saved query being changed (except) doesn't count against itself.
+function nameTaken(library, account, name, except) {
+  return library.queries.some((q) => q !== except && q.name === name
+    && (account === "all" || q.account === "all" || q.account === account));
+}
+function refuseTaken(library, account, name, except) {
+  if (nameTaken(library, account, name, except)) throw new Error(`There is already a Saved query named "${name}".`);
+}
+
+export function renameQuery(library, accountId, name, newName) {
+  refuseTaken(library, openQuery(library, accountId, name).account, newName);
+  return change(library, accountId, name, (q) => ({ ...q, name: newName }));
+}
+
+// A copy named "<name> (copy)", or "(copy 2)" and on when that is taken, beside the original.
+export function duplicateQuery(library, accountId, name) {
+  const original = openQuery(library, accountId, name);
+  let copy = `${name} (copy)`;
+  for (let n = 2; nameTaken(library, original.account, copy); n++) copy = `${name} (copy ${n})`;
+  return { ...library, queries: [...library.queries, { ...original, name: copy }] };
+}
+
+// The tool asks the person to confirm before it calls this.
+export function deleteQuery(library, accountId, name) {
+  const target = openQuery(library, accountId, name);
+  return { ...library, queries: library.queries.filter((q) => q !== target) };
+}
+
+export function moveQuery(library, accountId, name, folder) {
+  if (!foldersOf(library).includes(folder)) throw new Error(`There is no Folder named "${folder}".`);
+  return change(library, accountId, name, (q) => ({ ...q, folder }));
+}
+
+// "all Accounts" or "this Account": switched back, it belongs to the Account the tool is in.
+export function setAllAccounts(library, accountId, name, on) {
+  refuseTaken(library, on ? "all" : accountId, name, openQuery(library, accountId, name));
+  return change(library, accountId, name, (q) => ({ ...q, account: on ? "all" : accountId }));
+}
+
+// Folders are one level deep and shared by every Account: a Folder holds Saved queries, never Folders.
+export function addFolder(library, folder) {
+  if (foldersOf(library).includes(folder)) throw new Error(`There is already a Folder named "${folder}".`);
+  return { ...library, folders: [...foldersOf(library), folder] };
+}
+
+export function renameFolder(library, folder, newName) {
+  if (foldersOf(library).includes(newName)) throw new Error(`There is already a Folder named "${newName}".`);
+  return {
+    ...library,
+    folders: foldersOf(library).map((f) => (f === folder ? newName : f)),
+    queries: library.queries.map((q) => (q.folder === folder ? { ...q, folder: newName } : q)),
+  };
+}
+
+// Only an empty Folder goes, so every Saved query still sits in one. Another Account's queries count too.
+export function deleteFolder(library, folder) {
+  if (library.queries.some((q) => q.folder === folder)) {
+    throw new Error(`The Folder "${folder}" still holds Saved queries: move or delete them first.`);
+  }
+  return { ...library, folders: foldersOf(library).filter((f) => f !== folder) };
 }

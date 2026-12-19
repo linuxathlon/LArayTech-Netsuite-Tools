@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } from "../shared/library.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts, addFolder, renameFolder, deleteFolder } from "../shared/library.js";
 
 const design = { tool: "Query Designer", nodes: [{ alias: "t", table: "transaction", label: "Transaction", x: 0, y: 0 }], edges: [], cols: [] };
 const open = { name: "Open orders", folder: "My queries", account: "1234567", sql: "SELECT t.*\nFROM transaction t", design };
@@ -21,12 +21,22 @@ test("an Account sees its own Saved queries and the all-Accounts ones, by name, 
 });
 
 test("saving again under a name the Account already has replaces that Saved query", () => {
-  const changed = { ...open, folder: "Archive" };
-  const sandboxCopy = { ...open, account: "1234567_SB1" };
+  const typed = { name: "Typed", folder: "My queries", account: "1234567", sql: "SELECT 1 FROM dual" };
+  const changed = { ...typed, sql: "SELECT 2 FROM dual" };
+  const sandboxCopy = { ...typed, account: "1234567_SB1" };
   let library = emptyLibrary();
-  for (const q of [open, sandboxCopy, changed]) library = addQuery(library, q);
+  for (const q of [typed, sandboxCopy, changed]) library = addQuery(library, q);
   assert.deepEqual(queriesFor(library, "1234567"), [changed]);
   assert.deepEqual(queriesFor(library, "1234567_SB1"), [sandboxCopy]);
+});
+
+test("saving again keeps where the Saved query was filed: its Folder, and all Accounts", () => {
+  let library = addFolder(libraryOf(open, q("GL lines", "My queries", "all")), "Finance");
+  library = moveQuery(library, "1234567", "Open orders", "Finance");
+  library = addQuery(library, open);
+  library = addQuery(library, q("GL lines", "My queries", "1234567_SB1"));
+  assert.deepEqual(queriesFor(library, "1234567"), [q("GL lines", "My queries", "all"), { ...open, folder: "Finance" }]);
+  assert.deepEqual(queriesFor(library, "1234567_SB1"), [q("GL lines", "My queries", "all")]);
 });
 
 test("a Saved query keeps only its name, Folder, Account, SQL and Design: never results or credentials", () => {
@@ -127,4 +137,126 @@ test("a tool reopens its own Designs with their selections; any other Saved quer
   assert.equal(openAs(customers, "Query Designer"), "sql");
   assert.equal(openAs(typed, "SuiteQL Builder"), "sql");
   assert.equal(openAs(typed, "Query Designer"), "sql");
+});
+
+// Organising the library (#11).
+const q = (name, folder, account = "1234567") => ({ name, folder, account, sql: `SELECT '${name}' FROM dual` });
+const libraryOf = (...queries) => queries.reduce(addQuery, emptyLibrary());
+
+test("an Account's library view lists its Folders by name, each with its own and all-Accounts Saved queries by name", () => {
+  const library = libraryOf(
+    q("Open orders", "Sales"), q("AR aging", "Finance"), q("GL lines", "Finance", "all"),
+    q("Backorders", "Sales"), q("Sandbox test", "Sales", "1234567_SB1"),
+  );
+  assert.deepEqual(libraryView(library, "1234567", "").map((f) => [f.folder, f.queries.map((x) => x.name)]), [
+    ["Finance", ["AR aging", "GL lines"]],
+    ["My queries", []],
+    ["Sales", ["Backorders", "Open orders"]],
+  ]);
+});
+
+test("searching by name keeps the Saved queries whose name holds the text, case ignored, in the Folders that hold them", () => {
+  const library = libraryOf(q("Open orders", "Sales"), q("Sales orders by rep", "Sales"), q("AR aging", "Finance"));
+  assert.deepEqual(libraryView(library, "1234567", "ORDERS").map((f) => [f.folder, f.queries.map((x) => x.name)]), [
+    ["Sales", ["Open orders", "Sales orders by rep"]],
+  ]);
+});
+
+test("renaming a Saved query keeps its Folder, Account, SQL and Design", () => {
+  const library = renameQuery(libraryOf(open), "1234567", "Open orders", "Orders to ship");
+  assert.deepEqual(queriesFor(library, "1234567"), [{ ...open, name: "Orders to ship" }]);
+});
+
+test("a rename to a name the Account already sees is refused, and the library is left as it was", () => {
+  const library = libraryOf(open, q("GL lines", "Finance", "all"));
+  assert.throws(() => renameQuery(library, "1234567", "Open orders", "GL lines"),
+    { message: 'There is already a Saved query named "GL lines".' });
+  assert.deepEqual(queriesFor(library, "1234567").map((x) => x.name), ["GL lines", "Open orders"]);
+});
+
+test("an all-Accounts Saved query can't be renamed to a name any Account already has", () => {
+  const library = libraryOf(q("GL lines", "Finance", "all"), q("Sandbox test", "Sales", "1234567_SB1"));
+  assert.throws(() => renameQuery(library, "1234567", "GL lines", "Sandbox test"),
+    { message: 'There is already a Saved query named "Sandbox test".' });
+});
+
+test("duplicating a Saved query adds a copy with the next free name, in the same Folder and Account", () => {
+  let library = libraryOf(open);
+  library = duplicateQuery(library, "1234567", "Open orders");
+  library = duplicateQuery(library, "1234567", "Open orders");
+  assert.equal(queriesFor(library, "1234567").length, 3);
+  assert.deepEqual(openQuery(library, "1234567", "Open orders"), open);
+  assert.deepEqual(openQuery(library, "1234567", "Open orders (copy)"), { ...open, name: "Open orders (copy)" });
+  assert.deepEqual(openQuery(library, "1234567", "Open orders (copy 2)"), { ...open, name: "Open orders (copy 2)" });
+});
+
+test("deleting removes only the Saved query the Account sees by that name, never another Account's", () => {
+  const sandboxCopy = { ...open, account: "1234567_SB1" };
+  const library = deleteQuery(libraryOf(open, sandboxCopy, q("GL lines", "Finance", "all")), "1234567", "Open orders");
+  assert.deepEqual(queriesFor(library, "1234567").map((x) => x.name), ["GL lines"]);
+  assert.deepEqual(queriesFor(library, "1234567_SB1"), [q("GL lines", "Finance", "all"), sandboxCopy]);
+});
+
+test("moving a Saved query puts it in the other Folder and leaves it in no other", () => {
+  const library = moveQuery(libraryOf(open, q("AR aging", "Finance")), "1234567", "Open orders", "Finance");
+  assert.deepEqual(libraryView(library, "1234567").map((f) => [f.folder, f.queries.map((x) => x.name)]), [
+    ["Finance", ["AR aging", "Open orders"]],
+    ["My queries", []],
+  ]);
+});
+
+test("a Saved query can't be moved to a Folder that doesn't exist", () => {
+  assert.throws(() => moveQuery(libraryOf(open), "1234567", "Open orders", "Nowhere"),
+    { message: 'There is no Folder named "Nowhere".' });
+});
+
+test("a Saved query switched to all Accounts appears in every Account's library, and switched back only in the Account that did it", () => {
+  let library = setAllAccounts(libraryOf(open), "1234567", "Open orders", true);
+  assert.deepEqual(queriesFor(library, "1234567_SB1"), [{ ...open, account: "all" }]);
+  assert.deepEqual(queriesFor(library, "1234567"), [{ ...open, account: "all" }]);
+  library = setAllAccounts(library, "1234567_SB1", "Open orders", false);
+  assert.deepEqual(queriesFor(library, "1234567_SB1"), [{ ...open, account: "1234567_SB1" }]);
+  assert.deepEqual(queriesFor(library, "1234567"), []);
+});
+
+test("a Saved query can't switch to all Accounts while another Account has one by the same name", () => {
+  const library = libraryOf(open, { ...open, account: "1234567_SB1" });
+  assert.throws(() => setAllAccounts(library, "1234567", "Open orders", true),
+    { message: 'There is already a Saved query named "Open orders".' });
+});
+
+test("a new Folder shows empty in every Account's library, and a Saved query can be moved into it", () => {
+  let library = addFolder(libraryOf(open), "Month end");
+  assert.deepEqual(libraryView(library, "1234567_SB1").map((f) => [f.folder, f.queries.length]), [["Month end", 0], ["My queries", 0]]);
+  library = moveQuery(library, "1234567", "Open orders", "Month end");
+  assert.deepEqual(libraryView(library, "1234567").map((f) => [f.folder, f.queries.length]), [["Month end", 1], ["My queries", 0]]);
+});
+
+test("a Folder can't be added under a name a Folder already has", () => {
+  assert.throws(() => addFolder(libraryOf(q("AR aging", "Finance")), "Finance"),
+    { message: 'There is already a Folder named "Finance".' });
+});
+
+test("renaming a Folder keeps every Account's Saved queries in it", () => {
+  const library = renameFolder(libraryOf(q("AR aging", "Finance"), q("Sandbox AR", "Finance", "1234567_SB1")), "Finance", "Accounting");
+  assert.deepEqual(libraryView(library, "1234567").map((f) => [f.folder, f.queries.map((x) => x.name)]),
+    [["Accounting", ["AR aging"]], ["My queries", []]]);
+  assert.deepEqual(libraryView(library, "1234567_SB1").map((f) => [f.folder, f.queries.map((x) => x.name)]),
+    [["Accounting", ["Sandbox AR"]], ["My queries", []]]);
+});
+
+test("a Folder can't be renamed to a name another Folder has", () => {
+  assert.throws(() => renameFolder(libraryOf(q("AR aging", "Finance")), "Finance", "My queries"),
+    { message: 'There is already a Folder named "My queries".' });
+});
+
+test("an empty Folder can be deleted", () => {
+  const library = deleteFolder(addFolder(libraryOf(open), "Month end"), "Month end");
+  assert.deepEqual(libraryView(library, "1234567").map((f) => f.folder), ["My queries"]);
+});
+
+test("a Folder that holds a Saved query, in any Account, can't be deleted", () => {
+  const library = libraryOf(q("Sandbox AR", "Finance", "1234567_SB1"));
+  assert.throws(() => deleteFolder(library, "Finance"),
+    { message: 'The Folder "Finance" still holds Saved queries: move or delete them first.' });
 });

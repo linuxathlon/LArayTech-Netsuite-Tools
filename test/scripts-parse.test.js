@@ -12,6 +12,7 @@ const SCRIPTS = {
   "background.js": "commonjs",
   "content.js": "commonjs",
   "page.js": "commonjs",
+  "shared/library-panel.js": "module",
 };
 
 for (const [file, type] of Object.entries(SCRIPTS)) {
