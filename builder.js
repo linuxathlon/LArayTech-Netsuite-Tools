@@ -3,7 +3,7 @@
 // Query Designer: Access-style canvas for SuiteQL.
 // Tables, fields and relationships come from NetSuite's Records Catalog.
 import { generateSql } from "./shared/sql.js";
-import { withRownumLimit } from "./shared/limit.js";
+import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { newAlias, renameAlias } from "./shared/alias.js";
 import { accountOf, badgeOf, tabOfAccount } from "./shared/account.js";
 
@@ -389,20 +389,43 @@ function buildSql() {
     columns: S.cols.map((c) => ({ ...c, criteria: c.crit, as: `${c.alias}_${c.field}` })),
   });
   $("sql").value = (notJoined.length ? `-- Not joined (left out): ${notJoined.join(", ")}\n` : "") +
-    withRownumLimit(sql, parseInt($("limit").value, 10));
+    sql;   // exactly what runs: the Limit only stops fetching (ADR 0002)
 }
-$("limit").addEventListener("input", buildSql);
+$("allRows").addEventListener("change", () => { $("limit").disabled = $("allRows").checked; persist(); });
+$("limit").addEventListener("change", persist);
 
 // ---------------- run ----------------
+let cancelRun = null;
 $("runBtn").onclick = async () => {
+  const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
+  if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
+  const run = new AbortController();
+  cancelRun = () => run.abort();
+  running(true);
   status("Running…");
   try {
     const t0 = performance.now();
-    S.lastRows = await runSql($("sql").value.replace(/^--.*\n/gm, ""));
-    renderResults(S.lastRows);
-    status(`${S.lastRows.length} rows in ${Math.round(performance.now() - t0)} ms`);
+    const { rows, stopped } = await fetchRows({
+      fetchWindow: windowFetcher(runSql, $("sql").value.replace(/^--.*
+/gm, "")),
+      limit,
+      signal: run.signal,
+      onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
+    });
+    S.lastRows = rows;
+    renderResults(rows);
+    const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
+    if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add criteria to fetch fewer rows.`, true);
+    else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
+    else status(`${n} rows in ${ms} ms`);
   } catch (e) { $("results").innerHTML = ""; status(e.message, true); }
+  finally { running(false); }
 };
+$("cancelBtn").onclick = () => cancelRun?.();
+function running(on) {
+  $("runBtn").disabled = on;
+  $("progress").hidden = $("cancelBtn").hidden = !on;
+}
 function renderResults(rows) {
   if (!rows.length) { $("results").innerHTML = "<em style='padding:8px;display:block'>No rows.</em>"; return; }
   const cols = Object.keys(rows[0]);
@@ -419,13 +442,15 @@ $("copyCsv").onclick = () => {
 };
 
 // ---------------- save / open / restore ----------------
-const snapshot = () => ({ nodes: S.nodes, edges: S.edges, cols: S.cols, limit: $("limit").value });
+const snapshot = () => ({ nodes: S.nodes, edges: S.edges, cols: S.cols, limit: $("allRows").checked ? "all" : $("limit").value });
 async function persist() { if (S.host) await cacheSet("designer:current", snapshot()); }
 async function restore(snap) {
   if (!snap) return;
   for (const n of snap.nodes) { try { await getDetail(n.table); } catch (_) {} }
   Object.assign(S, { nodes: snap.nodes, edges: snap.edges, cols: snap.cols });   // older Designs keep their t0/t1 Aliases
-  if (snap.limit) $("limit").value = snap.limit;
+  $("allRows").checked = snap.limit === "all";
+  $("limit").disabled = $("allRows").checked;
+  if (snap.limit && snap.limit !== "all") $("limit").value = snap.limit;
   renderAll();
 }
 async function refreshSaved() {

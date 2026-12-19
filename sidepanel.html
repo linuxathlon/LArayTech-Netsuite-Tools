@@ -64,13 +64,15 @@
     <label class="h">4. Filters</label>
     <div id="filters"></div>
     <button class="sec" id="addFilter">+ filter</button>
-    <label style="margin-left:8px">Limit <input type="number" id="limit" value="100" style="width:70px"></label>
+    <label style="margin-left:8px">Limit <input type="number" id="limit" value="100" min="1" style="width:70px"></label>
+    <label><input type="checkbox" id="allRows"> All rows</label>
   </section>
 
   <section>
     <label class="h">5. SuiteQL</label>
     <textarea id="sql" spellcheck="false"></textarea>
     <button id="run">Run</button> <button class="sec" id="copy">Copy SQL</button> <button class="sec" id="csv">Copy as CSV</button>
+    <progress id="progress" hidden></progress> <button class="sec" id="cancel" hidden>Cancel</button>
     <div id="status"></div>
   </section>
 

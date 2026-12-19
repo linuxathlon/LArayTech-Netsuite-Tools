@@ -43,7 +43,8 @@ It includes two tools:
 4. **Joins:** click **+ join** next to a related table. Its fields replace the list above;
    use the buttons under *Joins* to switch between tables.
 5. **Filters:** click **+ filter**, choose a field and an operator, and enter a value.
-6. Set the **Limit** (100 rows by default) and click **Run**.
+6. Set the **Limit** (100 rows by default, or tick **All rows**) and click **Run**.
+   The rows fetched so far show while it runs; **Cancel** stops and keeps them.
 
 The SQL updates as you click. You can also edit it by hand before running.
 **Copy SQL** copies the query; **Copy as CSV** copies the results, ready to paste into Excel.
@@ -111,8 +112,10 @@ Designs are stored per NetSuite account, so sandbox and production keep separate
 ## Good to know
 
 - **Permissions:** queries run as your NetSuite role. You only see data your role can see.
-- **Row limit:** NetSuite returns at most 5,000 rows per query from the browser. Keep the
-  **Limit** at 5,000 or below; for bigger extracts, use a saved search or a script.
+- **Row limit:** results arrive 5,000 rows at a time, up to 100,000 rows per run. A run
+  that reaches 100,000 rows stops with a message that its results are incomplete; for bigger
+  extracts, use a saved search or a script. The **Limit** never changes the SQL you see,
+  copy or save: only the run is wrapped in `ROWNUM` windows (ADR 0002).
 - **Works from any NetSuite page:** NetSuite only loads its query engine on record pages.
   Elsewhere (dashboard, lists, reports) the extension opens a blank new-record form in a
   hidden frame and runs queries there; the form is never saved. The first query on such a
@@ -156,7 +159,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
-| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `limit.js` (today's `ROWNUM` Limit, until paged fetching) |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows) |
 | `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
@@ -189,7 +192,6 @@ Plans can change; ideas and votes from users help decide what comes first.
 ### Later
 
 **Results and export**
-- [ ] Results beyond 5,000 rows, loaded in pages with a progress bar.
 - [ ] Sort and filter the results grid without running the query again.
 - [ ] Download results as CSV or JSON files.
 
