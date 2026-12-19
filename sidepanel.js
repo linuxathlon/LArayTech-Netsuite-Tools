@@ -8,6 +8,8 @@ import { newAlias } from "./shared/alias.js";
 import { accountOf, badgeOf } from "./shared/account.js";
 import { addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
 import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
+import { designFieldTypes } from "./shared/excel.js";
+import { downloadXlsx } from "./shared/excel-file.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -22,6 +24,8 @@ const state = {
   details: {},                // tableId -> {fields, joins}
   selected: [],               // ["t.tranid", "c.companyname", ...]
   lastRows: [],
+  lastFieldTypes: {},          // Records Catalog type of each column of lastRows, when its SQL was the Design's
+  dateFormat: "",             // the person's NetSuite date format, as the last run reported it
 };
 
 // ---------- messaging with the NetSuite tab ----------
@@ -38,7 +42,11 @@ async function send(msg) {
   return res;
 }
 const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
-const runSql = async (sql) => (await send({ type: "RUN_SQL", sql })).rows;
+const runSql = async (sql) => {
+  const res = await send({ type: "RUN_SQL", sql });
+  state.dateFormat = res.dateFormat || "";
+  return res.rows;
+};
 
 // ---------- Environment badge: the Account of the active tab, where queries run ----------
 async function showAccount() {
@@ -286,13 +294,17 @@ $("run").addEventListener("click", async () => {
   status("Running…");
   try {
     const t0 = performance.now();
+    // the Design's field types describe the columns only while the SQL is exactly the Design's
+    const sql = $("sql").value;
+    const fieldTypes = state.base && sql === builderSql(builderDesign()) ? designFieldTypes(builderDesign(), typeOf) : {};
     const { rows, stopped } = await fetchRows({
-      fetchWindow: windowFetcher(runSql, $("sql").value),
+      fetchWindow: windowFetcher(runSql, sql),
       limit,
       signal: run.signal,
       onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
     });
     state.lastRows = rows;
+    state.lastFieldTypes = fieldTypes;
     renderResults(rows);
     const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
     if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add filters to fetch fewer rows.`, true);
@@ -328,6 +340,14 @@ $("csv").addEventListener("click", () => {
   if (!rows.length) return status("Run a query first.", true);
   navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
+});
+// A field's Records Catalog type, from the tables already loaded
+const typeOf = (table, field) => (state.details[table]?.fields || []).find((f) => f.id === field)?.type;
+$("excel").addEventListener("click", () => {
+  const rows = state.lastRows;
+  if (!rows.length) return status("Run a query first.", true);
+  downloadXlsx(rows, state.lastFieldTypes, state.dateFormat, `${state.account?.id || "NetSuite"} ${state.base?.label || "SuiteQL"} ${new Date().toISOString().slice(0, 10)}`);
+  status(`${rows.length.toLocaleString()} rows exported to Excel.`);
 });
 
 // ---------- Query Library: Saved queries of the active tab's Account ----------
