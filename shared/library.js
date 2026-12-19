@@ -3,16 +3,19 @@
 // Query Library: pure operations on library data. The caller reads and writes it in storage.
 // Plain module: no Chrome or NetSuite code, so it loads in extension pages and in Node tests.
 import { accountOf } from "./account.js";
-import { designSql } from "./sql.js";
+import { designSql, builderSql } from "./sql.js";
 
 export function emptyLibrary() {
   return { queries: [] };
 }
 
 // Adds a Saved query. One already saved under that name for that Account is replaced, as Save always did.
-// Only these are stored: never results or credentials. The Design is left out when there is none.
+// Only these are stored: never results or credentials. The Design is kept only while the SQL is
+// still what it gives: SQL edited by hand, or typed with no Design, is saved as SQL alone.
+const SQL_OF = { "Query Designer": designSql, "SuiteQL Builder": builderSql };
 export function addQuery(library, { name, folder, account, sql, design }) {
-  const query = { name, folder, account, sql, ...(design ? { design } : {}) };
+  const keep = design && SQL_OF[design.tool]?.(design) === sql;
+  const query = { name, folder, account, sql, ...(keep ? { design } : {}) };
   const others = library.queries.filter((q) => !(q.name === name && q.account === account));
   return { ...library, queries: [...others, query] };
 }
@@ -27,6 +30,12 @@ export function queriesFor(library, accountId) {
 // The Saved query an Account opens by name, or null when that Account can't see one by that name.
 export function openQuery(library, accountId, name) {
   return queriesFor(library, accountId).find((q) => q.name === name) || null;
+}
+
+// How a tool opens a Saved query: "design" when that tool built it, so it restores the Design;
+// "sql" for any other, whose SQL goes into the tool's SQL box, ready to run.
+export function openAs(query, tool) {
+  return query.design?.tool === tool ? "design" : "sql";
 }
 
 // Moves the Query Designer saves of 0.3, kept per host under "<host>:designer:saved", into the library.
