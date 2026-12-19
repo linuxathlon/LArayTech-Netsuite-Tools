@@ -407,8 +407,7 @@ $("runBtn").onclick = async () => {
   try {
     const t0 = performance.now();
     const { rows, stopped } = await fetchRows({
-      fetchWindow: windowFetcher(runSql, $("sql").value.replace(/^--.*
-/gm, "")),
+      fetchWindow: windowFetcher(runSql, $("sql").value.replace(/^--.*\n/gm, "")),
       limit,
       signal: run.signal,
       onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
