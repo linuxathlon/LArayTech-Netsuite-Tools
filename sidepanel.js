@@ -5,7 +5,8 @@ import { builderSql } from "./shared/sql.js";
 import { fetchRows, windowFetcher, CEILING } from "./shared/fetch.js";
 import { resultsPage, resultsTable, toCsv } from "./shared/results.js";
 import { newAlias } from "./shared/alias.js";
-import { accountOf, badgeOf } from "./shared/account.js";
+import { accountOf, accountChanged, badgeOf } from "./shared/account.js";
+import { recordsCatalog, PAIR_RE } from "./shared/catalog.js";
 import { addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
 import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
 import { designFieldTypes } from "./shared/excel.js";
@@ -17,13 +18,13 @@ const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
 
 const state = {
-  host: "",
+  tablesOf: "",               // the ID of the Account the tables and details below came from, "" when none loaded
   tables: [],                 // [{id, label}]
   base: null,                 // {id, label}
   sources: [],                // [{alias, table, label, link}] the base first, then joins; link = {a, b}: the fields it joins on
   account: null,             // the Account of the active tab: where queries run and are saved
   view: "",                   // which source the field list is showing
-  details: {},                // tableId -> {fields, joins}
+  details: {},                // tableId -> {fields, joins}; a new object each time the tables load, so late answers can tell
   selected: [],               // ["t.tranid", "c.companyname", ...]
   // the last run: its rows, why it stopped, the Records Catalog type of each column (when its SQL was the Design's),
   // and how to run that same SQL again in the same Account, for an export of all rows
@@ -41,12 +42,25 @@ async function nsTab() {
 async function send(msg, accountId) {
   const tab = await nsTab();
   if (accountId && accountOf(new URL(tab.url).hostname)?.id !== accountId) throw new Error(`Go back to the ${accountId} tab first: this query ran there.`);
+  return sendTo(tab, msg);
+}
+async function sendTo(tab, msg) {
   const res = await chrome.tabs.sendMessage(tab.id, msg);
   if (!res) throw new Error("No answer from the page. Reload the NetSuite tab.");
   if (res.error) throw new Error(res.error);
   return res;
 }
-const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
+// Tables, fields and joins, cached per Account: each request stays with the tab it started in.
+const catalog = recordsCatalog({
+  connect: async () => {
+    const tab = await nsTab();
+    return {
+      host: new URL(tab.url).hostname,
+      request: async (action, payload) => (await sendTo(tab, { type: "CATALOG", action, payload })).data,
+    };
+  },
+  storage: chrome.storage.local,
+});
 const runSql = async (sql, accountId) => {
   const res = await send({ type: "RUN_SQL", sql }, accountId);
   state.dateFormat = res.dateFormat || "";
@@ -61,10 +75,23 @@ async function showAccount() {
   refreshSaved();
   const el = $("acct");
   el.hidden = !account;
-  if (!account) return;
-  const { text, colour } = badgeOf(account);
-  el.textContent = text;
-  el.className = `env ${colour}`;
+  if (account) {
+    const { text, colour } = badgeOf(account);
+    el.textContent = text;
+    el.className = `env ${colour}`;
+  }
+  followAccount(account, tab);
+}
+// The tables follow the badge. The query being built stays, so it can run in the other Account.
+function followAccount(account, tab) {
+  if (!accountChanged(state.tablesOf, account)) {
+    if (!account && !state.tablesOf) noTables("Open a NetSuite tab to load its tables.");
+    return;
+  }
+  if (tab.status === "complete") return loadTables({ account });
+  // the page can't answer yet: Chrome reports the tab again when it has loaded
+  Object.assign(state, { tablesOf: "", details: {} });
+  noTables("Waiting for the NetSuite page to load…");
 }
 chrome.tabs.onActivated.addListener(showAccount);
 chrome.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status) showAccount(); });
@@ -72,35 +99,36 @@ chrome.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status) s
 function status(msg, isErr = false) { $("status").textContent = msg; $("status").className = isErr ? "err" : ""; }
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-// ---------- cache (per NetSuite account) ----------
-async function cacheGet(key) { const k = `${state.host}:${key}`; return (await chrome.storage.local.get(k))[k]; }
-async function cacheSet(key, val) { await chrome.storage.local.set({ [`${state.host}:${key}`]: val }); }
-
 // ---------- 1. tables ----------
-async function loadTables(force = false) {
-  $("tables").innerHTML = '<em class="muted">Loading tables from the Records Catalog…</em>';
+function noTables(message) {
+  state.tables = [];
+  $("tables").innerHTML = `<em class="muted">${esc(message)}</em>`;
+}
+// account: the Account the active tab moved to. Without it (the reload button), the same Account's list is asked for again.
+async function loadTables({ account, force } = {}) {
+  const details = state.details = {};
+  if (account) state.tablesOf = account.id;
+  noTables("Loading tables from the Records Catalog…");
+  showSource();   // the query being built, with this Account's fields
   try {
-    state.host = (await send({ type: "WHERE_AM_I" })).host;
-    let tables = force ? null : await cacheGet("tables");
-    if (!tables) {
-      const data = await catalog("getRecordTypes", { structureType: "FLAT" });
-      const list = Array.isArray(data) ? data : (data.recordTypes || data.items || []);
-      tables = list
-        .map((t) => ({ id: t.id || t.scriptId, label: t.label || t.name || t.id }))
-        .filter((t) => t.id)
-        .sort((a, b) => a.label.localeCompare(b.label));
-      await cacheSet("tables", tables);
-    }
-    state.tables = tables;
+    const got = await catalog.tables({ force });
+    if (state.details !== details) return;   // the tables were loaded again meanwhile
+    state.tablesOf = got.account.id;
+    state.tables = got.tables;
     renderTables();
-    status(`${tables.length} tables available.`);
+    status(`${account ? `Now in ${got.account.id}: ` : ""}${got.tables.length} tables available.`);
   } catch (e) {
+    if (state.details !== details) return;
+    state.tablesOf = "";   // so the next tab change tries again
     $("tables").innerHTML = "";
     status(e.message, true);
   }
+  // the other tables of the query: new filters and Excel export need their fields
+  for (const s of state.sources) if (state.details === details) await getDetail(s.table).catch(() => {});
 }
 
 function renderTables() {
+  if (!state.tables.length) return;   // keep the message shown instead
   const q = $("tableSearch").value.toLowerCase();
   const hits = state.tables.filter((t) => !q || t.id.toLowerCase().includes(q) || t.label.toLowerCase().includes(q)).slice(0, 200);
   $("tables").innerHTML = hits.length
@@ -108,7 +136,7 @@ function renderTables() {
     : '<em class="muted">No match.</em>';
 }
 $("tableSearch").addEventListener("input", renderTables);
-$("reload").addEventListener("click", () => { state.details = {}; loadTables(true); });
+$("reload").addEventListener("click", () => loadTables({ force: true }));
 $("tables").addEventListener("click", (e) => {
   const row = e.target.closest("[data-id]");
   if (!row) return;
@@ -118,40 +146,14 @@ $("tables").addEventListener("click", (e) => {
 
 // ---------- table detail: fields + joins ----------
 async function getDetail(tableId) {
-  if (state.details[tableId]) return state.details[tableId];
-  let d = await cacheGet(`detail2:${tableId}`);   // detail2: older caches saved joins without their field pair
-  if (!d) {
-    const data = await catalog("getRecordTypeDetail", { scriptId: tableId, detailType: "SS_ANAL" });
-    const fields = (data.fields || [])
-      .filter((f) => f.isColumn !== false)
-      .map((f) => ({ id: f.id, label: f.label || f.id, type: f.dataType || f.type || "" }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-    const joins = (data.joins || []).map((j) => {
-      const target = j.sourceTargetType || {};
-      const pair = findPair(j);
-      return {
-        label: j.label || target.label || target.id,
-        target: target.id,
-        targetLabel: target.label || target.id,
-        cardinality: j.cardinality || "",
-        pair, // e.g. "transaction.entity = customer.id"
-      };
-    }).filter((j) => j.target);
-    d = { fields, joins };
-    await cacheSet(`detail2:${tableId}`, d);
+  const details = state.details;
+  if (details[tableId]) return;
+  const { account, detail } = await catalog.detail(tableId);
+  // never keep one Account's fields among another's
+  if (state.details !== details || (state.tablesOf && account.id !== state.tablesOf)) {
+    throw new Error("The tables were reloaded while the fields were loading. Try again.");
   }
-  state.details[tableId] = d;
-  return d;
-}
-
-// The Records Catalog doesn't always put the pair ("transactionLine.transaction = transaction.id")
-// in the same place, so look for it anywhere in the join entry.
-const PAIR_RE = /^\s*(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*$/;
-function findPair(obj, depth = 0) {
-  if (typeof obj === "string") return PAIR_RE.test(obj) ? obj.trim() : "";
-  if (!obj || typeof obj !== "object" || depth > 5) return "";
-  for (const v of Object.values(obj)) { const p = findPair(v, depth + 1); if (p) return p; }
-  return "";
+  details[tableId] = detail;
 }
 
 async function pickBase(t) {
@@ -160,21 +162,37 @@ async function pickBase(t) {
   state.view = state.sources[0].alias;
   state.selected = [];
   $("filters").innerHTML = "";
-  $("fields").innerHTML = '<em class="muted">Loading fields…</em>';
-  $("joins").innerHTML = '<em class="muted">Loading joins…</em>';
-  try {
-    await getDetail(t.id);
-    renderFields(); renderJoins(); renderActiveJoins(); buildSql();
-  } catch (e) { status(e.message, true); }
+  renderActiveJoins(); buildSql();
+  await showSource();
 }
 
 // ---------- 2. fields (for whichever source is being viewed) ----------
 function currentSource() { return state.sources.find((s) => s.alias === state.view); }
 
+// Shows the viewed table's fields and joins, loading them first when this Account's aren't in memory.
+async function showSource() {
+  const src = currentSource(), details = state.details;
+  if (!src) return;
+  if (!details[src.table]) {
+    $("tableName").textContent = `— ${src.label} (${src.alias})`;
+    $("fields").innerHTML = '<em class="muted">Loading fields…</em>';
+    $("joins").innerHTML = '<em class="muted">Loading joins…</em>';
+  }
+  try {
+    await getDetail(src.table);
+    if (src === currentSource()) { renderFields(); renderJoins(); }
+  } catch (e) {
+    if (src !== currentSource() || state.details !== details) return;   // something newer is shown
+    $("fields").innerHTML = `<em class="muted">Couldn't load the fields of ${esc(src.label)}: ${esc(e.message)}</em>`;
+    $("joins").innerHTML = "";
+  }
+}
+
 function renderFields() {
   const src = currentSource();
   if (!src) return;
   const d = state.details[src.table];
+  if (!d) return;   // still loading, or this Account doesn't have the table
   $("tableName").textContent = `— ${src.label} (${src.alias})`;
   const q = $("fieldSearch").value.toLowerCase();
   const list = d.fields.filter((f) => !q || f.id.toLowerCase().includes(q) || f.label.toLowerCase().includes(q));
@@ -196,6 +214,7 @@ $("fields").addEventListener("change", (e) => {
 function renderJoins() {
   const src = currentSource();
   const d = state.details[src.table];
+  if (!d) return;
   $("joins").innerHTML = d.joins.length ? d.joins.map((j, i) =>
     `<div class="join"><span>${esc(j.label)} <span class="id">→ ${esc(j.target)}</span> <span class="badge">${esc(j.cardinality)}</span></span>` +
     `<button class="sec" data-i="${i}">+ join</button></div>`).join("") : '<em class="muted">No joins listed.</em>';
@@ -205,7 +224,8 @@ $("joins").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-i]");
   if (!btn) return;
   const from = currentSource();
-  const j = state.details[from.table].joins[+btn.dataset.i];
+  const j = state.details[from.table]?.joins[+btn.dataset.i];
+  if (!j) return;
   const alias = newAlias(j.target, j.targetLabel, state.sources.map((s) => s.alias));
   try {
     await getDetail(j.target);
@@ -247,7 +267,7 @@ $("activeJoins").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-alias]");
   if (!b) return;
   state.view = b.dataset.alias;
-  renderActiveJoins(); renderFields(); renderJoins();
+  renderActiveJoins(); showSource();
 });
 
 // ---------- 4. filters ----------
@@ -256,6 +276,7 @@ function allFieldKeys() {
 }
 $("addFilter").addEventListener("click", () => {
   if (!state.base) return status("Pick a table first.", true);
+  if (!allFieldKeys().length) return status("The fields of this query aren't loaded in this Account.", true);
   addFilterRow();
   buildSql();
 });
@@ -442,5 +463,4 @@ $("designer").addEventListener("click", async () => {
 });
 
 // start
-showAccount();
-loadTables();
+showAccount();   // loads the tables too

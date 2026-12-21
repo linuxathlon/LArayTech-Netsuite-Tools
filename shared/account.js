@@ -32,3 +32,9 @@ export function tabOfAccount(tabs, accountId) {
     .filter((tab) => tab.url && accountOf(new URL(tab.url).hostname)?.id === accountId)
     .reduce((best, tab) => (!best || (tab.lastAccessed || 0) > (best.lastAccessed || 0) ? tab : best), null);
 }
+
+// Whether a tool that follows the active tab must load again: loadedId is the Account its tables came from
+// ("" before the first load), account the active tab's. A tab that is not NetSuite (null) changes nothing.
+export function accountChanged(loadedId, account) {
+  return Boolean(account) && account.id !== loadedId;
+}
