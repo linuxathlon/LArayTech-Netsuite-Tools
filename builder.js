@@ -12,7 +12,8 @@ import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel
 import { designFieldTypes } from "./shared/excel.js";
 import { downloadXlsx } from "./shared/excel-file.js";
 import { rowsToExport } from "./shared/export-rows.js";
-import { askExport } from "./shared/export-dialog.js";
+import { confirmRun, runError } from "./shared/large-tables.js";
+import { askExport, askLargeTable } from "./shared/dialog.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -408,6 +409,8 @@ const INCOMPLETE = `Stopped at ${CEILING.toLocaleString()} rows: results are inc
 $("runBtn").onclick = async () => {
   const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
   if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
+  const sql = $("sql").value;
+  if (!await confirmRun(sql, askLargeTable)) return status("Not run. Add a filter to make it faster.");
   const run = new AbortController();
   cancelRun = () => run.abort();
   running(true);
@@ -416,8 +419,8 @@ $("runBtn").onclick = async () => {
     const t0 = performance.now();
     // the Design's field types describe the columns only while the SQL is exactly the Design's
     const design = { nodes: S.nodes, edges: S.edges, cols: S.cols };
-    const fieldTypes = S.nodes.length && $("sql").value === designSql(design) ? designFieldTypes(design, typeOf) : {};
-    const fetchWindow = windowFetcher(runSql, $("sql").value.replace(/^--.*\n/gm, ""));
+    const fieldTypes = S.nodes.length && sql === designSql(design) ? designFieldTypes(design, typeOf) : {};
+    const fetchWindow = windowFetcher(runSql, sql.replace(/^--.*\n/gm, ""));
     const { rows, stopped } = await fetchRows({
       fetchWindow,
       limit,
@@ -430,7 +433,7 @@ $("runBtn").onclick = async () => {
     if (stopped === "ceiling") status(INCOMPLETE, true);
     else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
     else status(`${n} rows in ${ms} ms`);
-  } catch (e) { clearResults(); status(e.message, true); }
+  } catch (e) { clearResults(); status(runError(e.message), true); }
   finally { running(false); }
 };
 $("cancelBtn").onclick = () => cancelRun?.();
@@ -485,7 +488,7 @@ $("exportXlsx").onclick = async () => {
     const done = `${got.rows.length.toLocaleString()} rows exported to Excel.`;
     if (got.stopped === "ceiling") status(`${done} ${INCOMPLETE}`, true);
     else status(done);
-  } catch (e) { status(e.message, true); }   // the results on screen stay
+  } catch (e) { status(runError(e.message), true); }   // the results on screen stay
   finally { running(false); }
 };
 
