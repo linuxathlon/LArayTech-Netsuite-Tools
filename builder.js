@@ -333,7 +333,7 @@ function drawEdges(tmp) {
     lbl.style.left = (p1.x + p2.x) / 2 + "px"; lbl.style.top = (p1.y + p2.y) / 2 + "px";
     lbl.title = `${e.a.alias}.${e.a.field} = ${e.b.alias}.${e.b.field}\nClick to change the join type` +
       (pendingNode ? `\nSuggested join: tick fields in ${pendingNode.label} to confirm it` : "");
-    lbl.innerHTML = `${e.type}<b title="Remove join">×</b>`;
+    lbl.innerHTML = `${esc(e.type)}<b title="Remove join">×</b>`;
     lbl.onclick = (ev) => {
       if (ev.target.tagName === "B") S.edges = S.edges.filter((x) => x !== e);
       else e.type = { LEFT: "INNER", INNER: "RIGHT", RIGHT: "LEFT" }[e.type];
@@ -378,7 +378,7 @@ function renderGrid() {
   const cell = (fn) => S.cols.map((c, i) => `<td>${fn(c, i)}</td>`).join("");
   $("gridWrap").innerHTML = `<table class="grid">
     <tr><th>Field</th>${cell((c) => `<b>${esc(c.field)}</b>`)}</tr>
-    <tr><th>Table</th>${cell((c) => esc((S.nodes.find((n) => n.alias === c.alias) || {}).label) + ` <span style="color:var(--mut)">${c.alias}</span>`)}</tr>
+    <tr><th>Table</th>${cell((c) => esc((S.nodes.find((n) => n.alias === c.alias) || {}).label) + ` <span style="color:var(--mut)">${esc(c.alias)}</span>`)}</tr>
     <tr><th>Sort</th>${cell((c, i) => `<select data-i="${i}" data-k="sort">${["", "ASC", "DESC"].map((o) => `<option ${c.sort === o ? "selected" : ""}>${o}</option>`).join("")}</select>`)}</tr>
     <tr><th>Show</th>${cell((c, i) => `<input type="checkbox" data-i="${i}" data-k="show" ${c.show ? "checked" : ""}>`)}</tr>
     <tr><th>Criteria</th>${cell((c, i) => `<input type="text" data-i="${i}" data-k="crit" value="${esc(c.crit)}" placeholder="e.g. > 1000">`)}</tr>

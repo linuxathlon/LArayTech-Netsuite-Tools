@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts, addFolder, renameFolder, deleteFolder } from "../shared/library.js";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts, addFolder, renameFolder, deleteFolder, exportLibrary, importLibrary, markExported, backupDue } from "../shared/library.js";
 
 const design = { tool: "Query Designer", nodes: [{ alias: "t", table: "transaction", label: "Transaction", x: 0, y: 0 }], edges: [], cols: [] };
 const open = { name: "Open orders", folder: "My queries", account: "1234567", sql: "SELECT t.*\nFROM transaction t", design };
@@ -259,4 +259,97 @@ test("a Folder that holds a Saved query, in any Account, can't be deleted", () =
   const library = libraryOf(q("Sandbox AR", "Finance", "1234567_SB1"));
   assert.throws(() => deleteFolder(library, "Finance"),
     { message: 'The Folder "Finance" still holds Saved queries: move or delete them first.' });
+});
+
+// Backup (#12).
+test("a library exported and imported into an empty one has every Account's Saved queries, their Designs and every Folder", () => {
+  const library = addFolder(libraryOf(open, customers, q("GL lines", "Finance", "all"), q("Sandbox test", "Sales", "1234567_SB1")), "Month end");
+  const restored = importLibrary(emptyLibrary(), exportLibrary(library));
+  for (const account of ["1234567", "1234567_SB1"]) {
+    assert.deepEqual(libraryView(restored, account), libraryView(library, account));
+  }
+  assert.deepEqual(libraryView(restored, "1234567").map((f) => [f.folder, f.queries.map((x) => x.name)]), [
+    ["Finance", ["GL lines"]],
+    ["Month end", []],
+    ["My queries", ["Active customers", "Open orders"]],
+    ["Sales", []],
+  ]);
+  assert.deepEqual(openQuery(restored, "1234567", "Open orders"), open);
+});
+
+test("a backup holds only each Saved query's name, Folder, Account, SQL and Design: never results or credentials", () => {
+  const stored = { ...libraryOf(open), queries: [{ ...open, rows: [{ id: 1 }], token: "secret" }], session: "secret" };
+  const backup = JSON.parse(exportLibrary(stored));
+  assert.deepEqual(backup, { type: "LArayTech Query Library", version: 1, folders: ["My queries"], queries: [open] });
+});
+
+test("an imported Saved query whose name is taken is added as \"<name> (imported)\", and the one already there is untouched", () => {
+  const mine = { ...open, sql: "SELECT t.id\nFROM transaction t", design: undefined };
+  const backup = exportLibrary(libraryOf(open));
+  let library = importLibrary(libraryOf(mine), backup);
+  const { design: _, ...mineAsSaved } = mine;
+  assert.deepEqual(queriesFor(library, "1234567"), [mineAsSaved, { ...open, name: "Open orders (imported)" }]);
+  library = importLibrary(library, backup);
+  assert.deepEqual(queriesFor(library, "1234567").map((x) => x.name),
+    ["Open orders", "Open orders (imported 2)", "Open orders (imported)"]);
+});
+
+test("on import a name clashes only where an Account would see both: all-Accounts Saved queries clash with any Account's", () => {
+  const names = (library, account) => queriesFor(library, account).map((x) => x.name);
+  const otherAccount = importLibrary(libraryOf(open), exportLibrary(libraryOf({ ...open, account: "1234567_SB1" })));
+  assert.deepEqual([names(otherAccount, "1234567"), names(otherAccount, "1234567_SB1")], [["Open orders"], ["Open orders"]]);
+  const everywhere = importLibrary(libraryOf(open), exportLibrary(libraryOf({ ...open, account: "all" })));
+  assert.deepEqual(names(everywhere, "1234567"), ["Open orders", "Open orders (imported)"]);
+  assert.deepEqual(names(everywhere, "1234567_SB1"), ["Open orders (imported)"]);
+});
+
+test("a file that isn't a whole Query Library backup is refused, and the library is left as it was", () => {
+  const library = libraryOf(open);
+  const before = structuredClone(library);
+  const backup = JSON.parse(exportLibrary(libraryOf(customers, q("AR aging", "Finance"))));
+  const second = (edit) => ({ ...backup, queries: [backup.queries[0], { ...backup.queries[1], ...edit }] });
+  const invalid = {
+    "not JSON": "name,sql\nOpen orders,SELECT 1",
+    "empty": "",
+    "null": "null",
+    "some other JSON": "{\"name\":\"package\",\"version\":1}",
+    "a later backup format": JSON.stringify({ ...backup, version: 2 }),
+    "no Saved queries list": JSON.stringify({ ...backup, queries: undefined }),
+    "no Folders list": JSON.stringify({ ...backup, folders: undefined }),
+    "a Folder that isn't a name": JSON.stringify({ ...backup, folders: [{}] }),
+    "a Saved query that isn't one": JSON.stringify({ ...backup, queries: [null] }),
+    "a Saved query with no SQL": JSON.stringify(second({ sql: undefined })),
+    "a Saved query with an empty name": JSON.stringify(second({ name: " " })),
+    "a Saved query with no Account": JSON.stringify(second({ account: undefined })),
+    "a Saved query with no Folder": JSON.stringify(second({ folder: 7 })),
+    "a Design its tool can't read": JSON.stringify(second({ design: { tool: "Query Designer" } })),
+  };
+  for (const [what, text] of Object.entries(invalid)) {
+    assert.throws(() => importLibrary(library, text),
+      { message: "This file isn't a Query Library backup this version can read. Nothing was imported." }, what);
+  }
+  assert.deepEqual(library, before);
+});
+
+const sixQueries = () => libraryOf(...["A", "B", "C", "D", "E"].map((n) => q(n, "Finance")), q("F", "Finance", "1234567_SB1"));
+
+test("a backup is due with more than 5 Saved queries, in all Accounts together, when none was ever exported", () => {
+  const now = new Date("2026-12-20T09:00:00Z");
+  assert.equal(backupDue(sixQueries(), now), true);
+  assert.equal(backupDue(deleteQuery(sixQueries(), "1234567", "A"), now), false);
+});
+
+test("an export puts the backup reminder off for 30 days, and later changes to the library keep that", () => {
+  let library = markExported(sixQueries(), new Date("2026-12-01T09:00:00Z"));
+  library = renameQuery(library, "1234567", "A", "A2");
+  assert.equal(backupDue(library, new Date("2026-12-01T09:00:01Z")), false);
+  assert.equal(backupDue(library, new Date("2026-12-31T08:59:59Z")), false);
+  assert.equal(backupDue(library, new Date("2026-12-31T09:00:00Z")), true);
+});
+
+test("the last export is remembered after the library goes through storage, and importing doesn't count as one", () => {
+  const exported = markExported(sixQueries(), new Date("2026-12-01T09:00:00Z"));
+  const now = new Date("2026-12-02T09:00:00Z");
+  assert.equal(backupDue(JSON.parse(JSON.stringify(exported)), now), false);
+  assert.equal(backupDue(importLibrary(emptyLibrary(), exportLibrary(exported)), now), true);
 });

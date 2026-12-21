@@ -104,6 +104,10 @@ Criteria on different fields are combined with `AND`.
 - A query reopens in the tool that built it, with its tables, joins, fields and filters. SQL edited or
   typed by hand is saved as SQL only. It opens in the SQL box, ready to run, and so does a query built
   in the other tool.
+- **Library → Export** downloads the whole Query Library, every Account's, as one JSON file: the queries
+  and Folders, never results or credentials. **Import** adds a file's queries to the library. Nothing is
+  overwritten: a query whose name is taken is added as "Name (imported)". With more than 5 Saved queries
+  and no export in 30 days, the library reminds you to export.
 - The design you are working on is kept automatically and restored next time.
 - **Clear** empties the canvas (Saved queries are not affected).
 
@@ -173,7 +177,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `store/` | Chrome Web Store kit: `build-zip.ps1` (builds the upload ZIP), listing texts, privacy policy, promo images |
 
 The Query Library is one `library` key in `chrome.storage.local`, shared by every Account: each
-Saved query names its Account (or `all`). The other keys are prefixed with the NetSuite host, for example
+Saved query names its Account (or `all`), and `lastExported` is when it was last exported. The other keys are prefixed with the NetSuite host, for example
 `1234567.app.netsuite.com:tables`, `…:detail:<table>`, `…:designer:current`. Before 0.4 the Query Designer
 saved under `…:designer:saved`; those saves move into the library once, and the old key is left in place.
 
@@ -211,7 +215,6 @@ Plans can change; ideas and votes from users help decide what comes first.
 - [ ] Query history: re-run any of your recent queries.
 
 **Sharing**
-- [ ] Export and import saved queries as files.
 - [ ] Shared query library, updated online without updating the extension.
 - [ ] Generate a ready-to-paste SuiteScript (`N/query`) snippet from a query.
 

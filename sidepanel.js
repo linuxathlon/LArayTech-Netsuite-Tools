@@ -236,7 +236,7 @@ function joinCondition(j, from, alias) {
 
 function renderActiveJoins() {
   $("activeJoins").innerHTML = state.sources.map((s) =>
-    `<button class="${s.alias === state.view ? "" : "sec"}" data-alias="${s.alias}" style="margin:2px">${esc(s.label)} (${s.alias})</button>`).join("");
+    `<button class="${s.alias === state.view ? "" : "sec"}" data-alias="${esc(s.alias)}" style="margin:2px">${esc(s.label)} (${esc(s.alias)})</button>`).join("");
 }
 $("activeJoins").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-alias]");
