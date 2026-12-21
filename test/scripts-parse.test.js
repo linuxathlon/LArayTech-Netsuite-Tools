@@ -14,6 +14,7 @@ const SCRIPTS = {
   "page.js": "commonjs",
   "shared/library-panel.js": "module",
   "shared/excel-file.js": "module",
+  "shared/export-dialog.js": "module",
 };
 
 for (const [file, type] of Object.entries(SCRIPTS)) {

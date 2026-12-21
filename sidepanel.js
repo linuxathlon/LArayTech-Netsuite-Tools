@@ -10,6 +10,8 @@ import { addQuery, queriesFor, openQuery, openAs } from "./shared/library.js";
 import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
 import { designFieldTypes } from "./shared/excel.js";
 import { downloadXlsx } from "./shared/excel-file.js";
+import { rowsToExport } from "./shared/export-rows.js";
+import { askExport } from "./shared/export-dialog.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -23,8 +25,9 @@ const state = {
   view: "",                   // which source the field list is showing
   details: {},                // tableId -> {fields, joins}
   selected: [],               // ["t.tranid", "c.companyname", ...]
-  lastRows: [],
-  lastFieldTypes: {},          // Records Catalog type of each column of lastRows, when its SQL was the Design's
+  // the last run: its rows, why it stopped, the Records Catalog type of each column (when its SQL was the Design's),
+  // and how to run that same SQL again in the same Account, for an export of all rows
+  lastRun: { rows: [], stopped: "finished", fieldTypes: {}, fetchWindow: null, accountId: "" },
   dateFormat: "",             // the person's NetSuite date format, as the last run reported it
 };
 
@@ -34,16 +37,18 @@ async function nsTab() {
   if (!tab || !/^https:\/\/[^/]+\.app\.netsuite\.com\//.test(tab.url || "")) throw new Error("Open a NetSuite tab first.");
   return tab;
 }
-async function send(msg) {
+// accountId: refuse to send to any other Account's tab (the active tab can change between two requests)
+async function send(msg, accountId) {
   const tab = await nsTab();
+  if (accountId && accountOf(new URL(tab.url).hostname)?.id !== accountId) throw new Error(`Go back to the ${accountId} tab first: this query ran there.`);
   const res = await chrome.tabs.sendMessage(tab.id, msg);
   if (!res) throw new Error("No answer from the page. Reload the NetSuite tab.");
   if (res.error) throw new Error(res.error);
   return res;
 }
 const catalog = async (action, payload) => (await send({ type: "CATALOG", action, payload })).data;
-const runSql = async (sql) => {
-  const res = await send({ type: "RUN_SQL", sql });
+const runSql = async (sql, accountId) => {
+  const res = await send({ type: "RUN_SQL", sql }, accountId);
   state.dateFormat = res.dateFormat || "";
   return res.rows;
 };
@@ -285,6 +290,7 @@ function buildSql() {
 
 // ---------- run + results ----------
 let cancelRun = null;
+const INCOMPLETE = `Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add filters to fetch fewer rows.`;
 $("run").addEventListener("click", async () => {
   const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
   if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
@@ -297,17 +303,18 @@ $("run").addEventListener("click", async () => {
     // the Design's field types describe the columns only while the SQL is exactly the Design's
     const sql = $("sql").value;
     const fieldTypes = state.base && sql === builderSql(builderDesign()) ? designFieldTypes(builderDesign(), typeOf) : {};
+    const accountId = accountOf(new URL((await nsTab()).url).hostname)?.id;
+    const fetchWindow = windowFetcher((windowSql) => runSql(windowSql, accountId), sql);
     const { rows, stopped } = await fetchRows({
-      fetchWindow: windowFetcher(runSql, sql),
+      fetchWindow,
       limit,
       signal: run.signal,
       onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
     });
-    state.lastRows = rows;
-    state.lastFieldTypes = fieldTypes;
+    state.lastRun = { rows, stopped, fieldTypes, fetchWindow, accountId };
     renderResults(rows);
     const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
-    if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add filters to fetch fewer rows.`, true);
+    if (stopped === "ceiling") status(INCOMPLETE, true);
     else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
     else status(`${n} rows in ${ms} ms`);
   } catch (e) { clearResults(); status(e.message, true); }
@@ -315,7 +322,7 @@ $("run").addEventListener("click", async () => {
 });
 $("cancel").addEventListener("click", () => cancelRun?.());
 function running(on) {
-  $("run").disabled = on;
+  $("run").disabled = $("excel").disabled = on;
   $("progress").hidden = $("cancel").hidden = !on;
 }
 // The grid draws one page of about 100 rows at a time, so large results never freeze the panel.
@@ -332,22 +339,41 @@ function renderResults(rows, to = 1) {
   $("results").scrollTop = 0;
 }
 function clearResults() { $("results").innerHTML = ""; $("pager").hidden = true; }
-$("prevPage").addEventListener("click", () => renderResults(state.lastRows, page - 1));
-$("nextPage").addEventListener("click", () => renderResults(state.lastRows, page + 1));
+$("prevPage").addEventListener("click", () => renderResults(state.lastRun.rows, page - 1));
+$("nextPage").addEventListener("click", () => renderResults(state.lastRun.rows, page + 1));
 $("copy").addEventListener("click", () => { navigator.clipboard.writeText($("sql").value); status("SQL copied."); });
 $("csv").addEventListener("click", () => {
-  const rows = state.lastRows;
+  const { rows } = state.lastRun;
   if (!rows.length) return status("Run a query first.", true);
   navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
 });
 // A field's Records Catalog type, from the tables already loaded
 const typeOf = (table, field) => (state.details[table]?.fields || []).find((f) => f.id === field)?.type;
-$("excel").addEventListener("click", () => {
-  const rows = state.lastRows;
-  if (!rows.length) return status("Run a query first.", true);
-  downloadXlsx(rows, state.lastFieldTypes, state.dateFormat, `${state.account?.id || "NetSuite"} ${state.base?.label || "SuiteQL"} ${new Date().toISOString().slice(0, 10)}`);
-  status(`${rows.length.toLocaleString()} rows exported to Excel.`);
+$("excel").addEventListener("click", async () => {
+  const last = state.lastRun;
+  if (!last.rows.length) return status("Run a query first.", true);
+  const run = new AbortController();
+  cancelRun = () => run.abort();
+  try {
+    const got = await rowsToExport({
+      ...last,
+      ask: async () => {
+        const choice = await askExport(last.rows.length);
+        if (choice === "all") { running(true); status("Running the query again for all rows…"); }
+        return choice;
+      },
+      signal: run.signal,
+      onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
+    });
+    if (!got) return status("Export cancelled. No file was downloaded.");
+    if (!got.rows.length) return status("The query no longer returns any rows. No file was downloaded.", true);
+    downloadXlsx(got.rows, last.fieldTypes, state.dateFormat, `${last.accountId || "NetSuite"} ${state.base?.label || "SuiteQL"} ${new Date().toISOString().slice(0, 10)}`);
+    const done = `${got.rows.length.toLocaleString()} rows exported to Excel.`;
+    if (got.stopped === "ceiling") status(`${done} ${INCOMPLETE}`, true);
+    else status(done);
+  } catch (e) { status(e.message, true); }   // the results on screen stay
+  finally { running(false); }
 });
 
 // ---------- Query Library: Saved queries of the active tab's Account ----------

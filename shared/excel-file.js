@@ -10,7 +10,7 @@ import { columnTypes, excelValue, freezeHeader } from "./excel.js";
 const SHORT_DATE = XLSX.SSF.get_table()[14];
 const SHEET = "/xl/worksheets/sheet1.xml";
 
-// rows: the rows on screen. fieldTypes: the Records Catalog type of each column the Design names ({} for SQL
+// rows: the rows to export. fieldTypes: the Records Catalog type of each column the Design names ({} for SQL
 // typed by hand). dateFormat: the person's NetSuite date format, which SuiteQL writes dates in.
 export function xlsxBytes(rows, fieldTypes, dateFormat) {
   const cols = Object.keys(rows[0]);
