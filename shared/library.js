@@ -5,6 +5,18 @@
 import { accountOf } from "./account.js";
 import { designSql, builderSql } from "./sql.js";
 
+// The one read-only Folder. It holds the Ready-made queries that ship with the extension, so neither
+// it nor they are ever stored in the library: an extension update is all it takes to change them.
+const LARAYTECH = "LArayTech";
+function refuseReadOnly(...folders) {
+  if (folders.includes(LARAYTECH)) throw new Error("The LArayTech folder is read-only.");
+}
+
+// The Ready-made queries from the contents of ready-made.json, where each SQL is a list of lines.
+export function readyMadeQueries(file) {
+  return file.map(({ name, sql }) => ({ name, folder: LARAYTECH, sql: sql.join("\n") }));
+}
+
 // Folders are stored, so one can be empty; "My queries", where Save puts a query, is always there.
 export function emptyLibrary() {
   return { folders: ["My queries"], queries: [] };
@@ -16,6 +28,7 @@ export function emptyLibrary() {
 // still what it gives: SQL edited by hand, or typed with no Design, is saved as SQL alone.
 const SQL_OF = { "Query Designer": designSql, "SuiteQL Builder": builderSql };
 export function addQuery(library, { name, folder, account, sql, design }) {
+  refuseReadOnly(folder);
   const keep = design && SQL_OF[design.tool]?.(design) === sql;
   const old = openQuery(library, account, name);
   const query = { name, folder: old?.folder ?? folder, account: old?.account ?? account, sql, ...(keep ? { design } : {}) };
@@ -32,12 +45,14 @@ export function queriesFor(library, accountId) {
 // What one Account's library shows: every Folder, sorted by name, each with the Saved queries that
 // Account sees in it. A library from before Folders were stored still shows the Folders its queries use.
 // With search text, only the Saved queries whose name holds it (case ignored), in the Folders that hold them.
-export function libraryView(library, accountId, search = "") {
+// The LArayTech folder comes last, marked readOnly, with the Ready-made queries the caller passes in.
+export function libraryView(library, accountId, search = "", readyMade = []) {
   const text = search.trim().toLowerCase();
-  const queries = queriesFor(library, accountId).filter((q) => q.name.toLowerCase().includes(text));
-  return foldersOf(library)
-    .map((folder) => ({ folder, queries: queries.filter((q) => q.folder === folder) }))
-    .filter((f) => !text || f.queries.length);
+  const matches = (q) => q.name.toLowerCase().includes(text);
+  const queries = queriesFor(library, accountId).filter(matches);
+  const view = foldersOf(library).map((folder) => ({ folder, queries: queries.filter((q) => q.folder === folder) }));
+  if (readyMade.length) view.push({ folder: LARAYTECH, queries: readyMade.filter(matches), readOnly: true });
+  return view.filter((f) => !text || f.queries.length);
 }
 
 // Every Folder, sorted by name: the stored ones and any a Saved query sits in, as Imported designs does.
@@ -118,9 +133,21 @@ export function deleteQuery(library, accountId, name) {
   return { ...library, queries: library.queries.filter((q) => q !== target) };
 }
 
-export function moveQuery(library, accountId, name, folder) {
+function refuseMissing(library, folder) {
+  refuseReadOnly(folder);
   if (!foldersOf(library).includes(folder)) throw new Error(`There is no Folder named "${folder}".`);
+}
+export function moveQuery(library, accountId, name, folder) {
+  refuseMissing(library, folder);
   return change(library, accountId, name, (q) => ({ ...q, folder }));
+}
+
+// "Copy to my library": a Ready-made query becomes a Saved query of this Account, in the Folder the
+// person chose. Nothing is overwritten: when its name is taken it is added as "<name> (copy)".
+export function copyReadyMade(library, accountId, { name, sql }, folder) {
+  refuseMissing(library, folder);
+  const free = nameTaken(library, accountId, name) ? freeName(library, accountId, name, "copy") : name;
+  return addQuery(library, { name: free, folder, account: accountId, sql });
 }
 
 // "all Accounts" or "this Account": switched back, it belongs to the Account the tool is in.
@@ -131,11 +158,13 @@ export function setAllAccounts(library, accountId, name, on) {
 
 // Folders are one level deep and shared by every Account: a Folder holds Saved queries, never Folders.
 export function addFolder(library, folder) {
+  refuseReadOnly(folder);
   if (foldersOf(library).includes(folder)) throw new Error(`There is already a Folder named "${folder}".`);
   return { ...library, folders: [...foldersOf(library), folder] };
 }
 
 export function renameFolder(library, folder, newName) {
+  refuseReadOnly(folder, newName);
   if (foldersOf(library).includes(newName)) throw new Error(`There is already a Folder named "${newName}".`);
   return {
     ...library,
@@ -146,6 +175,7 @@ export function renameFolder(library, folder, newName) {
 
 // Only an empty Folder goes, so every Saved query still sits in one. Another Account's queries count too.
 export function deleteFolder(library, folder) {
+  refuseReadOnly(folder);
   if (library.queries.some((q) => q.folder === folder)) {
     throw new Error(`The Folder "${folder}" still holds Saved queries: move or delete them first.`);
   }
@@ -166,6 +196,7 @@ export function importLibrary(library, text) {
   try {
     const backup = JSON.parse(text);
     checkBackup(backup);
+    refuseReadOnly(...backup.folders);
     const folders = [...new Set([...foldersOf(library), ...backup.folders])];
     return backup.queries.reduce((lib, q) => addQuery(lib, {
       ...q, name: nameTaken(lib, q.account, q.name) ? freeName(lib, q.account, q.name, "imported") : q.name,

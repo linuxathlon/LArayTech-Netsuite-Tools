@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // The Query Library panel both tools open: Folders, search by name, and rename, duplicate, delete,
-// move and "all Accounts" for each Saved query; and the backup: export, import and its reminder.
+// move and "all Accounts" for each Saved query; the read-only LArayTech folder, whose Ready-made queries
+// can be opened or copied; and the backup: export, import and its reminder.
 // All the rules live in library.js; this only draws and asks.
 import {
   emptyLibrary, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts,
   openQuery, addFolder, renameFolder, deleteFolder,
   exportLibrary, importLibrary, markExported, backupDue,
+  readyMadeQueries, copyReadyMade,
 } from "./library.js";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 export async function libraryGet() { return (await chrome.storage.local.get("library")).library || emptyLibrary(); }
 export async function librarySet(library) { await chrome.storage.local.set({ library }); }
+
+// The Ready-made queries ship inside the extension, so they are read from it, never from storage.
+async function readyMadeGet() { return readyMadeQueries(await (await fetch(new URL("./ready-made.json", import.meta.url))).json()); }
 
 const STYLE = `
   dialog.lrt-lib { width: min(560px, 94vw); max-height: 82vh; border: 0; border-radius: 10px; padding: 0;
@@ -49,6 +54,7 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
   if (!document.getElementById("lrt-lib-style")) {
     document.head.insertAdjacentHTML("beforeend", `<style id="lrt-lib-style">${STYLE}</style>`);
   }
+  const readyMade = await readyMadeGet();
   const dialog = document.createElement("dialog");
   dialog.className = "lrt-lib";
   dialog.innerHTML = `
@@ -67,10 +73,18 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
 
   async function draw() {
     const library = await libraryGet();
-    const view = libraryView(library, accountId, search.value);
+    const view = libraryView(library, accountId, search.value, readyMade);
     const folders = libraryView(library, accountId).map((f) => f.folder);
     dialog.querySelector(".remind").hidden = !backupDue(library, new Date());
-    dialog.querySelector(".body").innerHTML = view.map(({ folder, queries }) => `
+    const options = (chosen) => folders.map((f) => `<option ${f === chosen ? "selected" : ""}>${esc(f)}</option>`).join("");
+    dialog.querySelector(".body").innerHTML = view.map(({ folder, queries, readOnly }) => (readOnly ? `
+      <div class="fold"><span>🔒 ${esc(folder)}</span></div>
+      ${queries.map((q) => `
+        <div class="q" data-ready-made="${esc(q.name)}">
+          <span class="n" data-act="open" title="Open">${esc(q.name)}</span>
+          <select title="Folder to copy it to">${options("My queries")}</select>
+          <button data-act="copy">Copy to my library</button>
+        </div>`).join("")}` : `
       <div class="fold" data-folder="${esc(folder)}"><span>📁 ${esc(folder)}</span>
         <button data-act="renameFolder">Rename</button><button data-act="deleteFolder">Delete</button></div>
       ${queries.length ? "" : `<div class="none">No Saved queries.</div>`}
@@ -78,9 +92,9 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
         <div class="q" data-name="${esc(q.name)}">
           <span class="n" data-act="open" title="Open">${esc(q.name)}</span>
           <label title="Show this query in every Account's library"><input type="checkbox" data-act="all" ${q.account === "all" ? "checked" : ""}> All Accounts</label>
-          <select data-act="move" title="Move to Folder">${folders.map((f) => `<option ${f === folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+          <select data-act="move" title="Move to Folder">${options(folder)}</select>
           <button data-act="rename">Rename</button><button data-act="duplicate">Duplicate</button><button data-act="delete">Delete</button>
-        </div>`).join("")}`).join("") || `<div class="none">No Saved query matches "${esc(search.value)}".</div>`;
+        </div>`).join("")}`)).join("") || `<div class="none">No query matches "${esc(search.value)}".</div>`;
   }
 
   // Applies one library change; a refused one (a name already taken, a Folder not empty) is shown, and nothing changes.
@@ -97,11 +111,17 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
     const act = e.target.dataset.act;
     const name = e.target.closest(".q")?.dataset.name;
     const folder = e.target.closest(".fold")?.dataset.folder;
+    const row = e.target.closest("[data-ready-made]");
+    const original = row && readyMade.find((q) => q.name === row.dataset.readyMade);
     if (act === "close") return dialog.close();
     if (act === "open") {
-      const query = openQuery(await libraryGet(), accountId, name);
+      const query = original || openQuery(await libraryGet(), accountId, name);
       dialog.close();
       return query && onOpen(query);
+    }
+    if (act === "copy") {
+      const to = row.querySelector("select").value;
+      await apply((l) => copyReadyMade(l, accountId, original, to), `Copied "${original.name}" to the Folder "${to}".`);
     }
     if (act === "export") {
       await apply((l) => {
