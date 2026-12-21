@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountOf, badgeOf, tabOfAccount } from "../shared/account.js";
+import { accountOf, accountChanged, badgeOf, tabOfAccount } from "../shared/account.js";
 
 test("a production hostname gives the Account ID and production", () => {
   assert.deepEqual(accountOf("1234567.app.netsuite.com"), { id: "1234567", environment: "production" });
@@ -62,4 +62,16 @@ test("with no tab of the locked Account open, there is no tab to run in", () => 
   ];
   assert.equal(tabOfAccount(tabs, "1234567_SB1"), null);
   assert.equal(tabOfAccount([], "1234567_SB1"), null);
+});
+
+test("moving to another Account's tab is a change of Account; another tab of the same Account is not", () => {
+  const sandbox = accountOf("1234567-sb1.app.netsuite.com"), production = accountOf("1234567.app.netsuite.com");
+  assert.equal(accountChanged("1234567_SB1", production), true);
+  assert.equal(accountChanged("1234567_SB1", sandbox), false);
+});
+
+test("a tab that is not NetSuite changes nothing; the first NetSuite tab after it does", () => {
+  assert.equal(accountChanged("1234567_SB1", null), false);
+  assert.equal(accountChanged("", null), false);
+  assert.equal(accountChanged("", accountOf("1234567.app.netsuite.com")), true);
 });

@@ -138,6 +138,9 @@ Designs are stored per NetSuite account, so sandbox and production keep separate
   hidden frame and runs queries there; the form is never saved. The first query on such a
   page takes a few extra seconds.
 - **Long queries:** a query that takes more than 3 minutes is stopped with a message.
+- **The SuiteQL Builder follows the active tab's account:** move to another account's tab and its
+  tables load, while the query you are building stays, so you can build in sandbox and run in
+  production. A field that doesn't exist there gives NetSuite's own error.
 - **Table list is cached:** tables and fields are cached per account for speed. After
   adding custom records or fields in NetSuite, click **↻** in the side panel to refresh.
 - **Records Catalog:** table and relationship data come from the endpoint behind
@@ -176,7 +179,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
-| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `export-rows.js` (which rows an Excel export writes), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `catalog.js` (an Account's tables, fields and joins, cached per Account; SuiteQL Builder only), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `export-rows.js` (which rows an Excel export writes), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
 | `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
