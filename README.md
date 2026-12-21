@@ -108,6 +108,10 @@ Criteria on different fields are combined with `AND`.
   and Folders, never results or credentials. **Import** adds a file's queries to the library. Nothing is
   overwritten: a query whose name is taken is added as "Name (imported)". With more than 5 Saved queries
   and no export in 30 days, the library reminds you to export.
+- **Library → LArayTech** is a read-only folder of ready-made queries: AR aging, open purchase orders,
+  received-not-billed, inventory by location and GL detail. Click one to open and run it. Each starts with
+  a comment saying which values to change. **Copy to my library** makes your own copy, in the Folder you
+  choose, to edit and save. They update with the extension.
 - The design you are working on is kept automatically and restored next time.
 - **Clear** empties the canvas (Saved queries are not affected).
 
@@ -169,7 +173,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
-| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `library.js` (the Query Library's Saved queries) |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
 | `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |

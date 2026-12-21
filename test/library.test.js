@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts, addFolder, renameFolder, deleteFolder, exportLibrary, importLibrary, markExported, backupDue } from "../shared/library.js";
+import { readFileSync } from "node:fs";
+import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts, addFolder, renameFolder, deleteFolder, exportLibrary, importLibrary, markExported, backupDue, copyReadyMade, readyMadeQueries } from "../shared/library.js";
 
 const design = { tool: "Query Designer", nodes: [{ alias: "t", table: "transaction", label: "Transaction", x: 0, y: 0 }], edges: [], cols: [] };
 const open = { name: "Open orders", folder: "My queries", account: "1234567", sql: "SELECT t.*\nFROM transaction t", design };
@@ -352,4 +353,79 @@ test("the last export is remembered after the library goes through storage, and 
   const now = new Date("2026-12-02T09:00:00Z");
   assert.equal(backupDue(JSON.parse(JSON.stringify(exported)), now), false);
   assert.equal(backupDue(importLibrary(emptyLibrary(), exportLibrary(exported)), now), true);
+});
+
+// Ready-made queries (#13).
+const readyMade = [
+  { name: "AR aging", folder: "LArayTech", sql: "-- Values to change: none\nSELECT 1 FROM dual" },
+  { name: "GL detail", folder: "LArayTech", sql: "-- Values to change: none\nSELECT 2 FROM dual" },
+];
+
+test("every Account's library view ends with the read-only LArayTech folder, holding the Ready-made queries", () => {
+  const library = libraryOf(open, q("Zero stock", "Zebra"));
+  for (const account of ["1234567", "1234567_SB1"]) {
+    const view = libraryView(library, account, "", readyMade);
+    assert.deepEqual(view.at(-1), { folder: "LArayTech", queries: readyMade, readOnly: true });
+    assert.deepEqual(view.map((f) => [f.folder, !!f.readOnly]), [["My queries", false], ["Zebra", false], ["LArayTech", true]]);
+  }
+});
+
+test("searching by name finds Ready-made queries too, and leaves the LArayTech folder out when none match", () => {
+  const found = (text) => libraryView(libraryOf(open), "1234567", text, readyMade).map((f) => [f.folder, f.queries.map((x) => x.name)]);
+  assert.deepEqual(found("aging"), [["LArayTech", ["AR aging"]]]);
+  assert.deepEqual(found("orders"), [["My queries", ["Open orders"]]]);
+});
+
+test("the LArayTech folder can't be renamed, deleted, added again, or hold a Saved query", () => {
+  const library = libraryOf(open);
+  const readOnly = { message: "The LArayTech folder is read-only." };
+  assert.throws(() => renameFolder(library, "LArayTech", "Reports"), readOnly);
+  assert.throws(() => renameFolder(library, "My queries", "LArayTech"), readOnly);
+  assert.throws(() => deleteFolder(library, "LArayTech"), readOnly);
+  assert.throws(() => addFolder(library, "LArayTech"), readOnly);
+  assert.throws(() => moveQuery(library, "1234567", "Open orders", "LArayTech"), readOnly);
+  assert.throws(() => addQuery(library, q("Mine", "LArayTech")), readOnly);
+});
+
+test("a backup that would add to the LArayTech folder is refused", () => {
+  const backup = JSON.parse(exportLibrary(libraryOf(open)));
+  const refused = { message: "This file isn't a Query Library backup this version can read. Nothing was imported." };
+  assert.throws(() => importLibrary(emptyLibrary(), JSON.stringify({ ...backup, folders: ["LArayTech"] })), refused);
+  assert.throws(() => importLibrary(emptyLibrary(), JSON.stringify({ ...backup, queries: [q("Mine", "LArayTech")] })), refused);
+});
+
+test("\"Copy to my library\" makes a Saved query in the chosen Folder, for that Account, that then changes like any other", () => {
+  let library = copyReadyMade(addFolder(emptyLibrary(), "Finance"), "1234567", readyMade[0], "Finance");
+  assert.deepEqual(queriesFor(library, "1234567"), [{ name: "AR aging", folder: "Finance", account: "1234567", sql: readyMade[0].sql }]);
+  assert.deepEqual(queriesFor(library, "1234567_SB1"), []);
+  library = addQuery(library, { ...q("AR aging", "My queries"), sql: "SELECT 3 FROM dual" });
+  library = renameQuery(library, "1234567", "AR aging", "My aging");
+  assert.deepEqual(libraryView(library, "1234567", "aging", readyMade), [
+    { folder: "Finance", queries: [{ name: "My aging", folder: "Finance", account: "1234567", sql: "SELECT 3 FROM dual" }] },
+    { folder: "LArayTech", queries: [readyMade[0]], readOnly: true },
+  ]);
+});
+
+test("copying a Ready-made query never overwrites: when its name is taken the copy is named \"<name> (copy)\"", () => {
+  const mine = q("AR aging", "My queries");
+  let library = copyReadyMade(libraryOf(mine), "1234567", readyMade[0], "My queries");
+  library = copyReadyMade(library, "1234567", readyMade[0], "My queries");
+  assert.deepEqual(queriesFor(library, "1234567").map((x) => x.name), ["AR aging", "AR aging (copy 2)", "AR aging (copy)"]);
+  assert.deepEqual(openQuery(library, "1234567", "AR aging"), mine);
+});
+
+test("a Ready-made query can't be copied to a Folder that doesn't exist, or to the LArayTech folder", () => {
+  assert.throws(() => copyReadyMade(emptyLibrary(), "1234567", readyMade[0], "Nowhere"), { message: 'There is no Folder named "Nowhere".' });
+  assert.throws(() => copyReadyMade(emptyLibrary(), "1234567", readyMade[0], "LArayTech"), { message: "The LArayTech folder is read-only." });
+});
+
+test("the extension ships five Ready-made queries, each plain SQL after a comment naming the values to change", () => {
+  const shipped = readyMadeQueries(JSON.parse(readFileSync(new URL("../shared/ready-made.json", import.meta.url), "utf8")));
+  assert.deepEqual(shipped.map((x) => x.name),
+    ["AR aging", "GL detail", "Inventory by location", "Open purchase orders", "Received, not billed"]);
+  for (const { name, folder, sql } of shipped) {
+    assert.equal(folder, "LArayTech", name);
+    assert.match(sql, /^(--.*\n)*-- Values to change:\n(--   \S.*\n)+SELECT /, name);
+    assert.doesNotMatch(sql, /ROWNUM/i, name);   // the Limit is applied by the run (ADR 0002)
+  }
 });
