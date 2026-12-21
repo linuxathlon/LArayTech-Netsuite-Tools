@@ -1,0 +1,74 @@
+{
+  "manifest_version": 3,
+  "name": "LArayTech NetSuite Tools",
+  "version": "0.3.6",
+  "description": "NetSuite tools by LArayTech: click-to-build SuiteQL queries and a visual Query Designer.",
+  "homepage_url": "https://laraytech.com/tools/netsuite",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "netsuite-tools@laraytech.com",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.app.netsuite.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "LArayTech NetSuite Tools",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "sidebar_action": {
+    "default_title": "LArayTech NetSuite Tools",
+    "default_panel": "sidepanel.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    },
+    "open_at_install": false
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.app.netsuite.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.app.netsuite.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
