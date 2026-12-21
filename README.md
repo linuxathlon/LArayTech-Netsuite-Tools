@@ -49,7 +49,10 @@ It includes two tools:
 The SQL updates as you click. You can also edit it by hand before running.
 **Copy SQL** copies the query; **Copy as CSV** copies the results, ready to paste into Excel.
 The results show 100 rows at a time: use **‹ Prev** and **Next ›** to page through them.
-**Copy as CSV** always copies every row, not only the page on screen.
+**Copy as CSV** always copies every row fetched, not only the page on screen.
+**Export to Excel** downloads the results as an .xlsx file. If the **Limit** cut them short (or you cancelled the
+run), it asks first: export all rows, which runs the query again and may take a few minutes, or only the rows
+on screen. **Cancel** during that run downloads nothing.
 
 > The side panel works with the NetSuite tab that is currently active.
 
@@ -173,7 +176,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `background.js` | Opens the side panel when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
-| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
+| `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `export-rows.js` (which rows an Excel export writes), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
 | `test/` | Tests for `shared/`, run with `node --test` from the project folder (no dependencies; tested with Node 24) |
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |

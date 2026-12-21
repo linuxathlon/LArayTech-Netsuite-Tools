@@ -11,6 +11,8 @@ import { emptyLibrary, addQuery, queriesFor, openQuery, openAs, moveOldSaves } f
 import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel.js";
 import { designFieldTypes } from "./shared/excel.js";
 import { downloadXlsx } from "./shared/excel-file.js";
+import { rowsToExport } from "./shared/export-rows.js";
+import { askExport } from "./shared/export-dialog.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -22,8 +24,9 @@ const S = {
   nodes: [],       // [{alias, table, label, x, y}]
   edges: [],       // [{id, a:{alias,field}, b:{alias,field}, type}]
   cols: [],        // [{alias, field, sort, show, crit}]
-  lastRows: [],
-  lastFieldTypes: {},  // Records Catalog type of each column of lastRows, when its SQL was the Design's
+  // the last run: its rows, why it stopped, the Records Catalog type of each column (when its SQL was the Design's),
+  // and how to run that same SQL again, for an export of all rows
+  lastRun: { rows: [], stopped: "finished", fieldTypes: {}, fetchWindow: null },
   dateFormat: "",     // the person's NetSuite date format, as the last run reported it
 };
 
@@ -401,6 +404,7 @@ $("limit").addEventListener("change", persist);
 
 // ---------------- run ----------------
 let cancelRun = null;
+const INCOMPLETE = `Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add criteria to fetch fewer rows.`;
 $("runBtn").onclick = async () => {
   const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
   if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
@@ -413,17 +417,17 @@ $("runBtn").onclick = async () => {
     // the Design's field types describe the columns only while the SQL is exactly the Design's
     const design = { nodes: S.nodes, edges: S.edges, cols: S.cols };
     const fieldTypes = S.nodes.length && $("sql").value === designSql(design) ? designFieldTypes(design, typeOf) : {};
+    const fetchWindow = windowFetcher(runSql, $("sql").value.replace(/^--.*\n/gm, ""));
     const { rows, stopped } = await fetchRows({
-      fetchWindow: windowFetcher(runSql, $("sql").value.replace(/^--.*\n/gm, "")),
+      fetchWindow,
       limit,
       signal: run.signal,
       onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
     });
-    S.lastRows = rows;
-    S.lastFieldTypes = fieldTypes;
+    S.lastRun = { rows, stopped, fieldTypes, fetchWindow };
     renderResults(rows);
     const n = rows.length.toLocaleString(), ms = Math.round(performance.now() - t0);
-    if (stopped === "ceiling") status(`Stopped at ${CEILING.toLocaleString()} rows: results are incomplete. Add criteria to fetch fewer rows.`, true);
+    if (stopped === "ceiling") status(INCOMPLETE, true);
     else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
     else status(`${n} rows in ${ms} ms`);
   } catch (e) { clearResults(); status(e.message, true); }
@@ -431,7 +435,7 @@ $("runBtn").onclick = async () => {
 };
 $("cancelBtn").onclick = () => cancelRun?.();
 function running(on) {
-  $("runBtn").disabled = on;
+  $("runBtn").disabled = $("exportXlsx").disabled = on;
   $("progress").hidden = $("cancelBtn").hidden = !on;
 }
 // The grid draws one page of about 100 rows at a time, so large results never freeze the tab.
@@ -448,22 +452,41 @@ function renderResults(rows, to = 1) {
   $("results").scrollTop = 0;
 }
 function clearResults() { $("results").innerHTML = ""; $("pager").hidden = true; }
-$("prevPage").onclick = () => renderResults(S.lastRows, page - 1);
-$("nextPage").onclick = () => renderResults(S.lastRows, page + 1);
+$("prevPage").onclick = () => renderResults(S.lastRun.rows, page - 1);
+$("nextPage").onclick = () => renderResults(S.lastRun.rows, page + 1);
 $("copySql").onclick = () => { navigator.clipboard.writeText($("sql").value); status("SQL copied."); };
 $("copyCsv").onclick = () => {
-  const rows = S.lastRows;
+  const { rows } = S.lastRun;
   if (!rows.length) return status("Run a query first.", true);
   navigator.clipboard.writeText(toCsv(rows));   // every row, not only the page drawn
   status(`${rows.length} rows copied as CSV. Paste into Excel.`);
 };
 // A field's Records Catalog type, from the tables already loaded
 const typeOf = (table, field) => (S.details[table]?.fields || []).find((f) => f.id === field)?.type;
-$("exportXlsx").onclick = () => {
-  const rows = S.lastRows;
-  if (!rows.length) return status("Run a query first.", true);
-  downloadXlsx(rows, S.lastFieldTypes, S.dateFormat, `${LOCKED?.id || "NetSuite"} Query Designer ${new Date().toISOString().slice(0, 10)}`);
-  status(`${rows.length.toLocaleString()} rows exported to Excel.`);
+$("exportXlsx").onclick = async () => {
+  const last = S.lastRun;
+  if (!last.rows.length) return status("Run a query first.", true);
+  const run = new AbortController();
+  cancelRun = () => run.abort();
+  try {
+    const got = await rowsToExport({
+      ...last,
+      ask: async () => {
+        const choice = await askExport(last.rows.length);
+        if (choice === "all") { running(true); status("Running the query again for all rows…"); }
+        return choice;
+      },
+      signal: run.signal,
+      onProgress: (n) => status(`${n.toLocaleString()} rows fetched…`),
+    });
+    if (!got) return status("Export cancelled. No file was downloaded.");
+    if (!got.rows.length) return status("The query no longer returns any rows. No file was downloaded.", true);
+    downloadXlsx(got.rows, last.fieldTypes, S.dateFormat, `${LOCKED?.id || "NetSuite"} Query Designer ${new Date().toISOString().slice(0, 10)}`);
+    const done = `${got.rows.length.toLocaleString()} rows exported to Excel.`;
+    if (got.stopped === "ceiling") status(`${done} ${INCOMPLETE}`, true);
+    else status(done);
+  } catch (e) { status(e.message, true); }   // the results on screen stay
+  finally { running(false); }
 };
 
 // ---------------- save / open / restore ----------------
