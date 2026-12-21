@@ -2,7 +2,7 @@
 
 **Website:** [laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite)
 
-A free, open-source Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
+A free, open-source Chrome and Firefox extension for building and running **SuiteQL** queries inside NetSuite, without
 writing SQL by hand. It uses your logged-in NetSuite session, so there is no OAuth setup,
 no integration record and no tokens to manage.
 
@@ -10,20 +10,22 @@ It includes two tools:
 
 | Tool | Where it opens | Best for |
 |---|---|---|
-| **SuiteQL Builder** | Chrome's side panel, next to NetSuite | Quick queries on one table and a few joins |
+| **SuiteQL Builder** | The browser's side panel (Firefox's sidebar), next to NetSuite | Quick queries on one table and a few joins |
 | **Query Designer** | Its own browser tab | Multi-table queries laid out visually, like Microsoft Access |
 
 ---
 
 ## Requirements
 
-- Google Chrome (or another Chromium browser that supports side panels, version 114+).
+- Google Chrome (or another Chromium browser that supports side panels, version 114+), or Firefox 140+ on a computer.
 - A NetSuite account at `*.app.netsuite.com`.
 - A NetSuite role with:
   - **SuiteAnalytics Workbook** (to run SuiteQL), and
   - **Records Catalog** (to list tables, fields and relationships).
 
 ## Installation
+
+### Chrome
 
 1. Download or unzip this folder to a permanent location (Chrome loads it from there).
 2. Go to `chrome://extensions` and turn on **Developer mode** (top right).
@@ -32,6 +34,18 @@ It includes two tools:
 
 **Updating:** replace the files, then click the reload icon on the extension's card in
 `chrome://extensions`, and reload any open NetSuite tabs.
+
+### Firefox
+
+Firefox only keeps add-ons that Mozilla has signed. To try an unsigned build:
+
+1. Get the Firefox ZIP (`laraytech-netsuite-tools-firefox-v<version>.zip`).
+2. Go to `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and choose the ZIP.
+   Firefox removes it when it closes.
+3. Reload any open NetSuite tabs, then click the extension icon to open or close the sidebar.
+
+If the tools say to open a NetSuite tab when one is open, go to `about:addons`, open the extension's
+**Permissions** tab and allow access to `app.netsuite.com`.
 
 ---
 
@@ -178,8 +192,9 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 
 | File | Purpose |
 |---|---|
-| `manifest.json` | Extension definition, permissions, content scripts, icons |
-| `background.js` | Opens the side panel when the toolbar icon is clicked |
+| `manifest.json` | Extension definition, permissions, content scripts, icons (Chrome) |
+| `manifest.firefox.json` | The same for Firefox; the Firefox ZIP ships it as `manifest.json`. Change the version in both: a test checks they match |
+| `background.js` | Opens the side panel (Firefox: the sidebar) when the toolbar icon is clicked |
 | `sidepanel.html` / `sidepanel.js` | SuiteQL Builder |
 | `builder.html` / `builder.js` | Query Designer |
 | `shared/` | Plain ES modules both tools use, with no Chrome or NetSuite code: `sql.js` (SQL generation), `criteria.js` (criteria parser), `catalog.js` (an Account's tables, fields and joins, cached per Account; SuiteQL Builder only), `fetch.js` (fetching a run's rows in `ROWNUM` windows), `results.js` (results pages and CSV), `export-rows.js` (which rows an Excel export writes), `large-tables.js` (the warning before unfiltered runs of very large tables), `library.js` (the Query Library's Saved queries), `ready-made.json` (the LArayTech folder's Ready-made queries) |
@@ -187,7 +202,7 @@ side panel / Designer tab ── chrome.tabs.sendMessage ──▶ content.js
 | `content.js` | Relays messages between the extension and the NetSuite page |
 | `page.js` | Runs inside NetSuite's page: SuiteQL via `N/query`, metadata via `/app/recordscatalog/rcendpoint.nl` (`getRecordTypes`, `getRecordTypeDetail` with `detailType: "SS_ANAL"`) |
 | `icons/` | `logo.svg` (source) and the PNG icons made from it |
-| `store/` | Chrome Web Store kit: `build-zip.ps1` (builds the upload ZIP), listing texts, privacy policy, promo images |
+| `store/` | Chrome Web Store kit: `build-zip.ps1` (builds the Chrome and Firefox upload ZIPs), listing texts, privacy policy, promo images |
 
 The Query Library is one `library` key in `chrome.storage.local`, shared by every Account: each
 Saved query names its Account (or `all`), and `lastExported` is when it was last exported. The other keys are prefixed with the NetSuite host, for example
