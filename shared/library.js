@@ -101,9 +101,15 @@ export function renameQuery(library, accountId, name, newName) {
 // A copy named "<name> (copy)", or "(copy 2)" and on when that is taken, beside the original.
 export function duplicateQuery(library, accountId, name) {
   const original = openQuery(library, accountId, name);
-  let copy = `${name} (copy)`;
-  for (let n = 2; nameTaken(library, original.account, copy); n++) copy = `${name} (copy ${n})`;
+  const copy = freeName(library, original.account, name, "copy");
   return { ...library, queries: [...library.queries, { ...original, name: copy }] };
+}
+
+// "<name> (<word>)", or "(<word> 2)" and on: the first one free for account (an Account's ID, or "all").
+function freeName(library, account, name, word) {
+  let free = `${name} (${word})`;
+  for (let n = 2; nameTaken(library, account, free); n++) free = `${name} (${word} ${n})`;
+  return free;
 }
 
 // The tool asks the person to confirm before it calls this.
@@ -144,4 +150,46 @@ export function deleteFolder(library, folder) {
     throw new Error(`The Folder "${folder}" still holds Saved queries: move or delete them first.`);
   }
   return { ...library, folders: foldersOf(library).filter((f) => f !== folder) };
+}
+
+// Backup: the whole library as the text of one JSON file, every Account's Saved queries and every Folder.
+const BACKUP = { type: "LArayTech Query Library", version: 1 };
+export function exportLibrary(library) {
+  // field by field, so nothing else that may be in storage reaches the file
+  const queries = library.queries.map(({ name, folder, account, sql, design }) => ({ name, folder, account, sql, design }));
+  return JSON.stringify({ ...BACKUP, folders: foldersOf(library), queries }, null, 2);
+}
+
+// Adds a backup's Folders and Saved queries to the library. Nothing is overwritten: one whose name is
+// taken is added as "<name> (imported)", or "(imported 2)" and on. A file that isn't a whole backup is refused.
+export function importLibrary(library, text) {
+  try {
+    const backup = JSON.parse(text);
+    checkBackup(backup);
+    const folders = [...new Set([...foldersOf(library), ...backup.folders])];
+    return backup.queries.reduce((lib, q) => addQuery(lib, {
+      ...q, name: nameTaken(lib, q.account, q.name) ? freeName(lib, q.account, q.name, "imported") : q.name,
+    }), { ...library, folders });
+  } catch {   // not JSON, not a backup, or a Design its tool can't read
+    throw new Error("This file isn't a Query Library backup this version can read. Nothing was imported.");
+  }
+}
+
+function checkBackup({ type, version, folders, queries }) {
+  const filled = (v) => typeof v === "string" && v.trim() !== "";
+  if (type !== BACKUP.type || version !== BACKUP.version || !folders.every(filled)
+    || !queries.every((q) => [q.name, q.folder, q.account, q.sql].every(filled))) throw new Error("Not a backup");
+}
+
+// The library remembers when it was last exported, as ISO text, which chrome.storage keeps as it is.
+export function markExported(library, now) {
+  return { ...library, lastExported: now.toISOString() };
+}
+
+// Whether to remind the person to export: more than 5 Saved queries, in all Accounts together,
+// and nothing exported for 30 days.
+const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+export function backupDue(library, now) {
+  return library.queries.length > 5
+    && (!library.lastExported || now - new Date(library.lastExported) >= THIRTY_DAYS);
 }

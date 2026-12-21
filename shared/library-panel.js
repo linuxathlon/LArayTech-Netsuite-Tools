@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 LArayTech. Part of LArayTech NetSuite Tools. See LICENSE.
 // The Query Library panel both tools open: Folders, search by name, and rename, duplicate, delete,
-// move and "all Accounts" for each Saved query. All the rules live in library.js; this only draws and asks.
+// move and "all Accounts" for each Saved query; and the backup: export, import and its reminder.
+// All the rules live in library.js; this only draws and asks.
 import {
   emptyLibrary, libraryView, renameQuery, duplicateQuery, deleteQuery, moveQuery, setAllAccounts,
   openQuery, addFolder, renameFolder, deleteFolder,
+  exportLibrary, importLibrary, markExported, backupDue,
 } from "./library.js";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -16,8 +18,8 @@ const STYLE = `
   dialog.lrt-lib { width: min(560px, 94vw); max-height: 82vh; border: 0; border-radius: 10px; padding: 0;
     box-shadow: 0 10px 40px rgba(19,21,71,.35); color: #131547; font: 13px/1.4 system-ui, sans-serif; }
   dialog.lrt-lib::backdrop { background: rgba(19,21,71,.35); }
-  .lrt-lib .top { display: flex; gap: 6px; padding: 10px; background: #131547; position: sticky; top: 0; }
-  .lrt-lib .top input { flex: 1; padding: 5px 8px; border-radius: 6px; border: 0; font: inherit; }
+  .lrt-lib .top { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; background: #131547; position: sticky; top: 0; }
+  .lrt-lib .top input[type=search] { flex: 1 1 140px; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 0; font: inherit; }
   .lrt-lib .body { padding: 4px 10px 10px; overflow: auto; max-height: calc(82vh - 90px); }
   .lrt-lib .fold { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 4px 6px; background: #eef0fb; border-radius: 6px; font-weight: 700; }
   .lrt-lib .fold span { flex: 1; }
@@ -29,8 +31,17 @@ const STYLE = `
   .lrt-lib button { font: inherit; font-size: 11px; background: #eef0fb; color: #131547; border: 0; padding: 3px 7px; border-radius: 5px; cursor: pointer; }
   .lrt-lib .top button { font-size: 13px; padding: 5px 10px; }
   .lrt-lib .msg { padding: 6px 10px; color: #c62828; min-height: 1em; }
+  .lrt-lib .remind { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #fff4d6; }
+  .lrt-lib .remind[hidden] { display: none; }
+  .lrt-lib .remind span { flex: 1; }
   .lrt-lib .none { color: #8a8cb0; padding: 4px 6px; font-size: 12px; }
 `;
+
+function downloadJson(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  Object.assign(document.createElement("a"), { href: url, download: `${name}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 // Opens the panel for the Account the tool is in. onOpen(query) opens a Saved query the way that tool
 // does; onChange() runs after every change, so the tool can refresh its own Open list.
@@ -42,15 +53,23 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
   dialog.className = "lrt-lib";
   dialog.innerHTML = `
     <div class="top"><input type="search" placeholder="Search by name…">
-      <button data-act="newFolder">+ Folder</button><button data-act="close">Close</button></div>
+      <button data-act="newFolder">+ Folder</button>
+      <button data-act="export" title="Download every Account's Saved queries as a JSON file">Export</button>
+      <button data-act="import" title="Add the Saved queries of an exported file">Import</button>
+      <button data-act="close">Close</button><input type="file" accept=".json,application/json" hidden></div>
+    <div class="remind" hidden><span>Your Query Library hasn't been exported in the last 30 days. Export it, so you have a backup if the browser's storage is lost.</span>
+      <button data-act="export">Export now</button></div>
     <div class="msg"></div><div class="body"></div>`;
   document.body.appendChild(dialog);
-  const search = dialog.querySelector("input");
+  const search = dialog.querySelector("input[type=search]");
+  const file = dialog.querySelector("input[type=file]");
   const say = (text) => { dialog.querySelector(".msg").textContent = text; };
 
   async function draw() {
-    const view = libraryView(await libraryGet(), accountId, search.value);
-    const folders = libraryView(await libraryGet(), accountId).map((f) => f.folder);
+    const library = await libraryGet();
+    const view = libraryView(library, accountId, search.value);
+    const folders = libraryView(library, accountId).map((f) => f.folder);
+    dialog.querySelector(".remind").hidden = !backupDue(library, new Date());
     dialog.querySelector(".body").innerHTML = view.map(({ folder, queries }) => `
       <div class="fold" data-folder="${esc(folder)}"><span>📁 ${esc(folder)}</span>
         <button data-act="renameFolder">Rename</button><button data-act="deleteFolder">Delete</button></div>
@@ -84,6 +103,14 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
       dialog.close();
       return query && onOpen(query);
     }
+    if (act === "export") {
+      await apply((l) => {
+        const now = new Date();
+        downloadJson(exportLibrary(l), `Query Library ${now.toISOString().slice(0, 10)}`);
+        return markExported(l, now);
+      }, "Exported the Query Library.");
+    }
+    if (act === "import") file.click();
     if (act === "newFolder") {
       const newName = prompt("Name the new Folder:")?.trim();
       if (newName) await apply((l) => addFolder(l, newName));
@@ -112,6 +139,15 @@ export async function openLibraryPanel({ accountId, onOpen, onChange = () => {} 
       await apply((l) => setAllAccounts(l, accountId, name, on),
         on ? `"${name}" now shows in every Account.` : `"${name}" now shows only in this Account.`);
     }
+  });
+  file.addEventListener("change", async () => {
+    const text = await file.files[0]?.text();
+    file.value = "";   // so the same file can be chosen again
+    if (text === undefined) return;
+    const before = (await libraryGet()).queries.length;
+    await apply((l) => importLibrary(l, text));
+    const added = (await libraryGet()).queries.length - before;
+    if (added) say(`Imported ${added} Saved ${added === 1 ? "query" : "queries"}. Those of another Account show in that Account's library.`);
   });
   search.addEventListener("input", draw);
   dialog.addEventListener("close", () => dialog.remove());
