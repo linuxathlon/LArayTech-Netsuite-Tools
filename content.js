@@ -21,7 +21,7 @@ function forward(msg, sendResponse) {
   const timer = setTimeout(() => {
     pending.delete(id);
     sendResponse({ error: msg.type === "RUN_SQL"
-      ? "NetSuite didn't answer in time. The query may be too large, or the page is busy. Try a smaller Limit, or reload the NetSuite tab."
+      ? "The query timed out: NetSuite didn't answer in time. Add a filter to make it faster, or reload the NetSuite tab if it stays busy."
       : "NetSuite didn't answer in time. Reload the NetSuite tab and try again." });
   }, TIMEOUT[msg.type]);
   pending.set(id, { respond: sendResponse, timer });

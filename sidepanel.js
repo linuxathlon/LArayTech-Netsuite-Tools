@@ -12,7 +12,8 @@ import { libraryGet, librarySet, openLibraryPanel } from "./shared/library-panel
 import { designFieldTypes } from "./shared/excel.js";
 import { downloadXlsx } from "./shared/excel-file.js";
 import { rowsToExport } from "./shared/export-rows.js";
-import { askExport } from "./shared/export-dialog.js";
+import { confirmRun, runError } from "./shared/large-tables.js";
+import { askExport, askLargeTable } from "./shared/dialog.js";
 
 const $ = (id) => document.getElementById(id);
 const OPS = ["=", "!=", ">", ">=", "<", "<=", "LIKE", "IS NULL", "IS NOT NULL"];
@@ -315,6 +316,8 @@ const INCOMPLETE = `Stopped at ${CEILING.toLocaleString()} rows: results are inc
 $("run").addEventListener("click", async () => {
   const limit = $("allRows").checked ? "all" : parseInt($("limit").value, 10);
   if (limit !== "all" && !(limit > 0)) return status("Enter a Limit of 1 or more, or tick All rows.", true);
+  const sql = $("sql").value;
+  if (!await confirmRun(sql, askLargeTable)) return status("Not run. Add a filter to make it faster.");
   const run = new AbortController();
   cancelRun = () => run.abort();
   running(true);
@@ -322,7 +325,6 @@ $("run").addEventListener("click", async () => {
   try {
     const t0 = performance.now();
     // the Design's field types describe the columns only while the SQL is exactly the Design's
-    const sql = $("sql").value;
     const fieldTypes = state.base && sql === builderSql(builderDesign()) ? designFieldTypes(builderDesign(), typeOf) : {};
     const accountId = accountOf(new URL((await nsTab()).url).hostname)?.id;
     const fetchWindow = windowFetcher((windowSql) => runSql(windowSql, accountId), sql);
@@ -338,7 +340,7 @@ $("run").addEventListener("click", async () => {
     if (stopped === "ceiling") status(INCOMPLETE, true);
     else if (stopped === "cancelled") status(`Cancelled. Kept the ${n} rows fetched so far.`);
     else status(`${n} rows in ${ms} ms`);
-  } catch (e) { clearResults(); status(e.message, true); }
+  } catch (e) { clearResults(); status(runError(e.message), true); }
   finally { running(false); }
 });
 $("cancel").addEventListener("click", () => cancelRun?.());
@@ -393,7 +395,7 @@ $("excel").addEventListener("click", async () => {
     const done = `${got.rows.length.toLocaleString()} rows exported to Excel.`;
     if (got.stopped === "ceiling") status(`${done} ${INCOMPLETE}`, true);
     else status(done);
-  } catch (e) { status(e.message, true); }   // the results on screen stay
+  } catch (e) { status(runError(e.message), true); }   // the results on screen stay
   finally { running(false); }
 });
 
