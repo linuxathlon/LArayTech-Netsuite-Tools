@@ -1,6 +1,6 @@
 # LArayTech NetSuite Tools
 
-**Website:** [laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite)
+**Website:** [laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite?utm_source=github&utm_medium=referral&utm_campaign=netsuite_tools&utm_content=readme)
 
 A free, open-source Chrome extension for building and running **SuiteQL** queries inside NetSuite, without
 writing SQL by hand. It uses your logged-in NetSuite session, so there is no OAuth setup,
@@ -237,7 +237,7 @@ Plans can change; ideas and votes from users help decide what comes first.
 - [ ] Records Catalog diagram: browse tables and their relationships visually.
 
 Ideas, bug reports and pull requests are welcome. Open an issue on GitHub or visit
-[laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite).
+[laraytech.com/tools/netsuite](https://laraytech.com/tools/netsuite?utm_source=github&utm_medium=referral&utm_campaign=netsuite_tools&utm_content=readme).
 
 ## License
 
@@ -247,7 +247,7 @@ LArayTech NetSuite Tools is free and open-source software, licensed under the
 You may use, study, share and modify it. If you distribute a modified version, it must
 also be released under the GPL with its source code.
 
-Copyright (C) 2026 [LArayTech](https://laraytech.com/tools/netsuite)
+Copyright (C) 2026 [LArayTech](https://laraytech.com/tools/netsuite?utm_source=github&utm_medium=referral&utm_campaign=netsuite_tools&utm_content=readme)
 
 *NetSuite and SuiteQL are trademarks of Oracle. This project is not affiliated with or
 endorsed by Oracle.*
